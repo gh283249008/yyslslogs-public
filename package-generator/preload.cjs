@@ -18,4 +18,9 @@ contextBridge.exposeInMainWorld('generator', {
   generate: req => ipcRenderer.invoke('generate', req),
   open: () => ipcRenderer.invoke('open-output'),
   progress: fn => ipcRenderer.on('progress', (_e, p) => fn(p)),
+  updateStatus: () => ipcRenderer.invoke('update-status'),
+  checkUpdate: () => ipcRenderer.invoke('check-update'),
+  showUpdateNotes: () => ipcRenderer.invoke('show-update-notes'),
+  applyUpdate: () => ipcRenderer.invoke('apply-update'),
+  onUpdateState: fn => ipcRenderer.on('app-update-state', (_e, s) => fn(s)),
 });

@@ -344,6 +344,17 @@
         "hitWindowMs": "number",
         "rules": "array"
       }
+    },
+    "config/update-channel.json": {
+      "domain": "client-update",
+      "schemaVersion": 1,
+      "required": {
+        "schemaVersion": "number",
+        "manifestUrl": "string",
+        "blobsBaseUrl": "string",
+        "publicKey": "string",
+        "checkIntervalMs": "number"
+      }
     }
   }
 }

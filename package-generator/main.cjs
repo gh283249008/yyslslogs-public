@@ -13,8 +13,13 @@ const {
   recordPackageLineage,
   cleanupAfterCompletedUpload,
 } = require('./cache-cleanup.cjs');
+const {
+  AutoUpdateController,
+  registerProcessPid,
+  unregisterProcessPid,
+} = require('../modules/updater/auto-updater.cjs');
 
-let win, busy = false, uploadingBatch = false, batchCancelled = false, activeWorker = null;
+let win, busy = false, uploadingBatch = false, batchCancelled = false, activeWorker = null, updater = null;
 let root, output, stateDir, sessions = [], client;
 const packages = new Set();
 
@@ -64,7 +69,8 @@ function runPreparseWorker(payload, onProgress) {
 app.whenReady().then(() => {
   const verifyGen = process.argv.includes('--verify-generator');
   const verify049 = process.argv.includes('--verify-uploader-049');
-  const headlessVerify = verifyGen || verify049;
+  const verifyAutoUpdaterGui = process.argv.includes('--verify-auto-updater-gui');
+  const headlessVerify = verifyGen || verify049 || verifyAutoUpdaterGui;
 
   root = null;
   output = app.isPackaged ? path.dirname(process.execPath) : path.resolve(__dirname, '..');
@@ -99,6 +105,13 @@ app.whenReady().then(() => {
   }
 
   const currentRoots = () => (root ? [root] : locations(dataHome()));
+  updater = new AutoUpdateController({
+    role: 'uploader',
+    dataRoot: dataHome(),
+    customChannelFile: verifyAutoUpdaterGui ? process.env.YYSLS_UPDATE_TEST_CHANNEL : null,
+    allowHttpTest: verifyAutoUpdaterGui,
+  });
+  if (!headlessVerify) registerProcessPid(updater.ctx.updatesRoot, 'uploader');
 
   win = new BrowserWindow({
     width: 1180,
@@ -348,6 +361,78 @@ app.whenReady().then(() => {
     if (client.active && !client.committing) client.stop();
   });
   listen('open-output', () => shell.openPath(output));
+  listen('update-status', () => ({ appVersion: app.getVersion(), ...updater.snapshot() }));
+  listen('check-update', async () => {
+    try {
+      const s = await updater.checkAndStage();
+      return { appVersion: app.getVersion(), ...s };
+    } catch (e) {
+      return { appVersion: app.getVersion(), ...updater.snapshot(), status: 'error', error: e.message };
+    }
+  });
+  listen('show-update-notes', async () => {
+    const st = updater.snapshot();
+    if (!st.targetVersion) return false;
+    await dialog.showMessageBox(win, {
+      type: 'info',
+      title: `新版本 v${st.targetVersion} 更新内容`,
+      message: st.title || `燕云 Logs v${st.targetVersion}`,
+      detail: st.notes?.length ? '• ' + st.notes.join('\n• ') : '常规体验优化与稳定性更新。',
+    });
+    return true;
+  });
+  listen('apply-update', async () => {
+    if (busy || client.active || uploadingBatch) throw Error('当前有打包或上传任务正在进行，请等待完成后再重启更新。');
+    const st = updater.snapshot();
+    if (st.status === 'manual-full-required') {
+      if (st.fullDownloadUrl) await shell.openExternal(st.fullDownloadUrl);
+      return { action: 'opened-browser' };
+    }
+    if (st.status !== 'ready') throw Error('当前没有待安装的增量更新包。');
+    const active = updater.getActiveSiblings([process.pid]);
+    if (active.captureActive || active.serviceAlive || active.collectorAlive) {
+      if (active.captureActive) {
+        await dialog.showMessageBox(win, {
+          type: 'info',
+          title: '正在采集保护',
+          message: '检测到「燕云 Logs」正在后台进行实时采集',
+          detail: `为避免打断当前战斗记录，v${st.targetVersion} 更新包已保持就绪。当你退出采集器后，下次启动任意程序将自动完成更新。`,
+        });
+        return { action: 'deferred-active-capture' };
+      }
+      const choice = await dialog.showMessageBox(win, {
+        type: 'question',
+        title: '采集器正在后台运行',
+        message: `准备安装新版本 v${st.targetVersion}`,
+        detail: '检测到「燕云 Logs」悬浮窗在后台运行（当前未处于活跃战斗）。是否一并安全退出采集器并立即完成更新？',
+        buttons: ['一并退出并立即更新', '下次启动自动生效'],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (choice.response !== 0) return { action: 'deferred-by-user' };
+      try { fs.writeFileSync(path.join(dataHome(), 'stop'), ''); } catch {}
+      if (active.collectorPid) {
+        try { process.kill(active.collectorPid); } catch {}
+      }
+    }
+    const waitPids = [process.pid, ...active.pids];
+    updater.launchDetachedApplyAndRestart({ waitPids, relaunchExe: process.execPath });
+    app.quit();
+    return { action: 'restarting' };
+  });
+
+  updater.onChange(st => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('app-update-state', { appVersion: app.getVersion(), ...st });
+    }
+  });
+  if (!verifyGen && !verify049 && !verifyAutoUpdaterGui) {
+    updater.startBackgroundSchedule(3000);
+  }
+  app.on('before-quit', () => {
+    updater?.stopSchedule();
+    if (!headlessVerify && updater) unregisterProcessPid(updater.ctx.updatesRoot, 'uploader');
+  });
 
   win.on('close', event => {
     if (busy || client.active || uploadingBatch) {
@@ -420,6 +505,25 @@ app.whenReady().then(() => {
         fs.writeFileSync(path.join(output, 'uploader-049-complete.png'), (await win.webContents.capturePage()).toPNG());
         const leftPackages = fs.readdirSync(output).filter(f => f.endsWith('.yylogs'));
         console.log(JSON.stringify({ passed: true, hidden: !win.isVisible(), fightTotal, autoCleanedRemainingPackages: leftPackages.length }));
+        app.exit(0);
+      } catch (e) {
+        console.error(e);
+        app.exit(1);
+      }
+    });
+  }
+
+  if (verifyAutoUpdaterGui) {
+    win.webContents.once('did-finish-load', async () => {
+      try {
+        for (let n = 0; n < 100 && !(await win.webContents.executeJavaScript("document.querySelector('#check-update')!==null")); n++) await new Promise(r => setTimeout(r, 50));
+        await win.webContents.executeJavaScript("document.querySelector('#check-update').click()");
+        for (let n = 0; n < 200 && (await win.webContents.executeJavaScript("document.querySelector('#update-banner').hidden")); n++) await new Promise(r => setTimeout(r, 50));
+        const bannerInfo = await win.webContents.executeJavaScript("({bannerHidden:document.querySelector('#update-banner').hidden,title:document.querySelector('#update-banner-title').textContent,desc:document.querySelector('#update-banner-desc').textContent,versionBadge:document.querySelector('#app-version').textContent})");
+        if (bannerInfo.bannerHidden || !bannerInfo.title.includes('发现新版本')) throw Error('Auto-updater banner did not appear');
+        await new Promise(r => setTimeout(r, 200));
+        fs.writeFileSync(path.join(output, 'uploader-050-update-banner.png'), (await win.webContents.capturePage()).toPNG());
+        console.log(JSON.stringify({ passed: true, hidden: !win.isVisible(), ...bannerInfo }));
         app.exit(0);
       } catch (e) {
         console.error(e);

@@ -32,6 +32,12 @@ function validate(file,value){
   for(const key of Object.keys(schema.required))demand(Number.isSafeInteger(value[key])&&value[key]>0,'upload format '+key);
   demand(value.jsonBytes<=value.expandedFileBytes&&value.expandedFileBytes<=value.expandedPackageBytes&&value.jsonlLineBytes<=value.jsonBytes,'upload format size ordering');
  }
+ if(file==='config/update-channel.json'){
+  demand(Number.isSafeInteger(value.checkIntervalMs)&&value.checkIntervalMs>=60000&&value.checkIntervalMs<=86400000,'update check interval');
+  for(const k of ['manifestUrl','blobsBaseUrl']){let u;try{u=new URL(value[k]);}catch{demand(false,'update url '+k);}demand(u.protocol==='https:','update https '+k);}
+  demand(value.blobsBaseUrl.endsWith('/'),'update blobs trailing slash');
+  demand(value.publicKey.includes('BEGIN PUBLIC KEY'),'update public key');
+ }
  if(file==='config/attribution-baselines.json'){
   demand(Object.hasOwn(value.profiles,value.activeProfileId),'missing active baseline');
   for(const p of Object.values(value.profiles))for(const key of ['physicalPenetration','attributePenetration'])demand(typeof p[key]==='number'&&Number.isFinite(p[key])&&p[key]>=0,'invalid '+key);

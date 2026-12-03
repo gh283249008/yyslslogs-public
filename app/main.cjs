@@ -11,8 +11,10 @@ const {BuffMonitorFeed}=require('./buff-monitor-feed.cjs');
 const {overlayState,buffStateKey}=require('./overlay-state.cjs');
 const {ServiceLifecycle}=require('./service-lifecycle.cjs');
 const {runtimePaths,childEnv,checkRuntime}=require('../tools/p2-runtime.cjs');
+const {AutoUpdateController,registerProcessPid,unregisterProcessPid}=require('../modules/updater/auto-updater.cjs');
 const root=path.resolve(__dirname,'..'),dist=path.join(root,'vendor/kagerou/dist');
 const startupCheck=process.argv.includes('--verify-startup');
+const autoUpdateCheck=process.argv.includes('--verify-auto-updater');
 const liveCheck=process.argv.includes('--verify-live'),checks=process.argv.includes('--verify-ui')||liveCheck||startupCheck;
 // Rejected instances must not write shared state or initialize services.
 if(!checks&&!app.requestSingleInstanceLock()){app.quit();return;}
@@ -39,6 +41,8 @@ let attributionFeed=new AttributionFeed(latest),service=null,serviceState={messa
 const serviceLifecycle=new ServiceLifecycle();
 let checkingRuntime=false,setupTimer=null;
 const diagnosticRoot=path.join(dataRoot,'diagnostics');
+const updater=new AutoUpdateController({role:'collector',dataRoot,customChannelFile:autoUpdateCheck?process.env.YYSLS_UPDATE_TEST_CHANNEL:null,allowHttpTest:autoUpdateCheck});
+if(!checks)registerProcessPid(updater.ctx.updatesRoot,'collector');
 let win,buffWin,tray,server,model=new CombatModel(),feed=new SnapshotFeed(latest),buffFeed=newMonitor(latest),mode=process.argv.includes('--replay')?'replay':'live',locked=false,buffLocked=false,lastText='',replayTimer,replayIndex=0,replayRows=[],lastView=null;
 function mainWindowAlive(){return !app.isQuitting&&win&&!win.isDestroyed();}
 function showMainWindow(){if(mainWindowAlive()){if(win.isMinimized())win.restore();win.show();}}
@@ -69,15 +73,47 @@ function restartElevated(){
  require('child_process').spawn('powershell.exe',['-NoProfile','-Command',`Wait-Process -Id ${process.pid} -Timeout 15 -ErrorAction SilentlyContinue; Start-Process -FilePath '${exe}' -Verb RunAs -WindowStyle Hidden`],{windowsHide:true,detached:true,stdio:'ignore'}).unref();
  app.quit();
 }
-function updateTray(){send();if(!tray)return;tray.setToolTip(('燕云 Logs · '+serviceState.message).slice(0,120));tray.setContextMenu(Menu.buildFromTemplate([
+async function promptApplyUpdate(){
+ const st=updater.snapshot();
+ if(st.status!=='ready')return;
+ const noteText=st.notes?.length?'更新说明：\n• '+st.notes.join('\n• ')+'\n\n':'';
+ if(service&&serviceState.captureActive){
+  const ans=await dialog.showMessageBox(win,{type:'question',title:'重启完成更新',message:`新版本 v${st.targetVersion} 已下载并验签完成`,detail:noteText+'当前正在进行实时采集。立即重启会先安全保存并结束当前分段，约 2 秒后自动重启为新版；你也可以选择下次启动时自动生效。',buttons:['立即重启更新','下次启动自动生效'],defaultId:0,cancelId:1});
+  if(ans.response!==0)return;
+ }else{
+  const ans=await dialog.showMessageBox(win,{type:'info',title:'重启完成更新',message:`新版本 v${st.targetVersion} 已就绪`,detail:noteText+'增量更新包已完成数字签名与完整性校验，重启后立即生效。',buttons:['立即重启更新','稍后（下次启动自动生效）'],defaultId:0,cancelId:1});
+  if(ans.response!==0)return;
+ }
+ const waitPids=[process.pid,...(service?.pid?[service.pid]:[])];
+ updater.launchDetachedApplyAndRestart({waitPids,relaunchExe:process.execPath});
+ app.quit();
+}
+async function manualCheckUpdate(){
+ try{
+  const st=await updater.checkAndStage();
+  if(st.status==='ready')return await promptApplyUpdate();
+  if(st.status==='manual-full-required'){
+   const c=await dialog.showMessageBox(win,{type:'info',title:'发现新版本',message:`发现新版本 v${st.targetVersion}`,detail:'该版本包含底层运行库变更，需前往官网下载完整安装包更新。',buttons:['打开官网下载','关闭'],defaultId:0,cancelId:1});
+   if(c.response===0&&st.fullDownloadUrl)await shell.openExternal(st.fullDownloadUrl);
+   return;
+  }
+  await dialog.showMessageBox(win,{type:'info',title:'检查更新',message:`当前已是最新版本（v${app.getVersion()}）`,detail:'后续有新版本时将在后台自动增量下载并验证签名。'});
+ }catch(e){
+  await dialog.showMessageBox(win,{type:'warning',title:'检查更新未完成',message:'暂时无法连接更新服务',detail:e.message});
+ }
+}
+function updateTray(){send();if(!tray)return;const up=updater.snapshot();const readyTip=up.status==='ready'?` · 新版 v${up.targetVersion} 已就绪`:'';tray.setToolTip(('燕云 Logs · '+serviceState.message+readyTip).slice(0,120));tray.setContextMenu(Menu.buildFromTemplate([
+ ...(up.status==='ready'?[{label:`★ 新版本 v${up.targetVersion} 已就绪（点击重启更新）`,click:()=>void promptApplyUpdate()},{type:'separator'}]:[]),
  {label:'显示悬浮窗',click:showMainWindow},{label:'锁定 / 鼠标穿透 (Ctrl+Shift+F8)',click:toggleLock},
  {label:buffWin?.isVisible()?'隐藏 Buff 提示窗':'显示 Buff 提示窗',click:toggleBuffWindow},{label:'锁定 Buff 提示窗 / 鼠标穿透',type:'checkbox',checked:buffLocked,click:toggleBuffLock},
  {label:'实时采集',click:()=>{lastServiceSource=null;if(serviceState.latestPath)setSource(serviceState.latestPath);else setSource(path.join(dataRoot,'waiting/latest.json'));}},
  {label:'本地战斗记录',submenu:historyMenu()},{label:'打开记录文件夹',click:async()=>{try{const error=await shell.openPath(locations(dataRoot)[0]);if(error)throw Error(error);}catch(error){dialog.showErrorBox('记录目录不可用',error.message);}}},
- {label:'状态与版本',click:()=>dialog.showMessageBox(win,{type:'info',title:'燕云 Logs',message:serviceState.message,detail:'版本 '+app.getVersion()+'\n'+(serviceState.detail||'')+'\n记录目录：'+displayLocation()+'\nrDPS 为简化估算。未知个人增益和未支持条件不会冒充完整归因。'})},
+ {label:'状态与版本',click:()=>dialog.showMessageBox(win,{type:'info',title:'燕云 Logs',message:serviceState.message,detail:'版本 '+app.getVersion()+(up.status==='ready'?`（新版本 v${up.targetVersion} 已下载就绪）`:'')+'\n'+(serviceState.detail||'')+'\n记录目录：'+displayLocation()+'\nrDPS 为简化估算。未知个人增益和未支持条件不会冒充完整归因。'})},
+ {label:up.status==='downloading'?`正在后台下载更新 v${up.targetVersion}…`:'检查软件更新',enabled:up.status!=='downloading',click:()=>void manualCheckUpdate()},
  {label:'检查采集环境 / 安装驱动',click:()=>prepareCapture(true,true)},
  {label:'以管理员权限重新启动',click:restartElevated},
  {label:'退出',click:()=>app.quit()}]));}
+updater.onChange(()=>updateTray());
 function switchMode(next){
   mode=next;clearInterval(replayTimer);model=new CombatModel();feed=new SnapshotFeed(latest);lastView=null;lastText='';
   if(mode==='replay'){
@@ -229,8 +265,22 @@ app.whenReady().then(async()=>{
   const shortcuts={'CommandOrControl+Shift+F8':toggleLock,'CommandOrControl+Shift+F9':()=>{if(mainWindowAlive()){if(win.isVisible())win.hide();else showMainWindow();}},'CommandOrControl+Shift+F10':()=>app.quit()};
   const shortcutResults=checks?{verification:'not registered'}:Object.fromEntries(Object.entries(shortcuts).map(([k,v])=>[k,globalShortcut.register(k,v)]));
   await Promise.all([win.loadURL(origin+'/kagerou/overlay/'),buffWin.loadURL(origin+'/kagerou/buff-monitor.html')]);switchMode(mode);
-  if(startupCheck||(!checks&&!arg('--live-file'))){
+  if(startupCheck||(!checks&&!autoUpdateCheck&&!arg('--live-file'))){
    await prepareCapture(!startupCheck);
+  }
+  if(!checks&&!autoUpdateCheck)updater.startBackgroundSchedule(3500);
+  if(autoUpdateCheck){
+   try{
+    const st=await updater.checkAndStage();
+    fs.mkdirSync(diagnosticRoot,{recursive:true});
+    fs.writeFileSync(path.join(diagnosticRoot,'auto-update-collector.json'),JSON.stringify({passed:st.status==='ready',version:app.getVersion(),state:st},null,2));
+    app.exit(st.status==='ready'?0:1);
+   }catch(e){
+    fs.mkdirSync(diagnosticRoot,{recursive:true});
+    fs.writeFileSync(path.join(diagnosticRoot,'auto-update-collector.json'),JSON.stringify({passed:false,error:e.message},null,2));
+    app.exit(1);
+   }
+   return;
   }
   const poll=setInterval(()=>{
     if(service){
@@ -253,8 +303,10 @@ app.whenReady().then(async()=>{
   let stopping=false;
   app.on('before-quit',event=>{
     app.isQuitting=true;
+    updater.stopSchedule();
     clearInterval(setupTimer);
     if(service&&service.exitCode===null&&!stopping){event.preventDefault();stopping=true;fs.writeFileSync(path.join(dataRoot,'stop'),'');const timer=setTimeout(()=>app.quit(),5000);service.once('exit',()=>{clearTimeout(timer);app.quit();});return;}
+    if(!checks)unregisterProcessPid(updater.ctx.updatesRoot,'collector');
     clearInterval(poll);clearInterval(replayTimer);server.close();globalShortcut.unregisterAll();
   });
   if(process.argv.includes('--diagnostics')){

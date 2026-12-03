@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; connect-src 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>燕云LOGS</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header class="app-header"><div class="brand"><img class="brand-logo" src="logo.svg" alt="" width="38" height="38"><div><strong>燕云<b>LOGS</b></strong><span class="brand-caption">记录工作台</span></div></div><div class="header-note"><i></i>场次自选 · 本地预解析 · 手动上传</div></header>
+<header class="app-header"><div class="brand"><img class="brand-logo" src="logo.svg" alt="" width="38" height="38"><div><strong>燕云<b>LOGS</b></strong><span class="brand-caption">记录工作台</span></div></div><div class="header-note"><i></i>场次自选 · 本地预解析 · 自动增量更新</div></header>
 <main>
-<div class="page-title"><div><span class="eyebrow">YOUR BATTLES, READY TO SHARE</span><h1>整理战斗，留存每一场。</h1><p>可展开会话勾选指定战斗场次，支持大文件本地预解析加速上传，上传后可自动清理本地缓存。</p></div><span class="version">v0.4.9 上传工作台</span></div>
+<div class="page-title"><div><span class="eyebrow">YOUR BATTLES, READY TO SHARE</span><h1>整理战斗，留存每一场。</h1><p>可展开会话勾选指定战斗场次，支持大文件本地预解析加速上传，上传后可自动清理本地缓存。</p></div><div class="version-bar"><span id="app-version" class="version">v0.5.0 上传工作台</span><button id="check-update" class="quiet version-check" type="button">检查更新</button></div></div>
+<div id="update-banner" class="update-banner" hidden><div class="update-banner-info"><span class="update-dot"></span><div><strong id="update-banner-title">发现新版本已下载就绪</strong><p id="update-banner-desc">增量更新包已完成签名与哈希校验，重启即可生效。</p></div></div><div class="update-banner-actions"><button id="update-notes-btn" class="quiet" type="button">更新说明</button><button id="apply-update-btn" class="primary" type="button">立即重启更新</button></div></div>
 <div class="workspace">
 <div class="library-column">
 <article class="panel library"><div class="panel-heading"><div><span class="step">01</span><h2>选择战斗记录与场次</h2></div><button id="refresh" class="quiet">刷新列表</button></div>

@@ -579,4 +579,71 @@ async function refreshTasks() {
 }
 $('refresh-tasks').onclick = refreshTasks;
 
+function renderUpdateState(st) {
+  if (!st) return;
+  if (st.appVersion) {
+    $('app-version').textContent = `v${st.appVersion} 上传工作台`;
+  }
+  const checkBtn = $('check-update');
+  const banner = $('update-banner');
+  if (st.status === 'checking') {
+    checkBtn.disabled = true;
+    checkBtn.textContent = '检查中…';
+    return;
+  }
+  if (st.status === 'downloading') {
+    checkBtn.disabled = true;
+    const kb = st.totalBytes ? Math.max(1, Math.round(st.totalBytes / 1024)) + ' KiB' : '';
+    checkBtn.textContent = `下载更新中${kb ? ' (' + kb + ')' : ''}…`;
+    return;
+  }
+  checkBtn.disabled = false;
+  checkBtn.textContent = '检查更新';
+
+  if (st.status === 'ready') {
+    const kb = st.downloadedBytes ? Math.max(1, Math.round(st.downloadedBytes / 1024)) : 0;
+    $('update-banner-title').textContent = `发现新版本 v${st.targetVersion}${st.title ? ' · ' + st.title : ''}`;
+    $('update-banner-desc').textContent = `增量更新包已下载并完成数字签名校验${kb ? `（共 ${kb} KiB · ${st.changedFiles || 1} 个文件）` : ''}，可立即重启生效或下次启动自动更新。`;
+    $('apply-update-btn').textContent = '立即重启更新';
+    banner.hidden = false;
+  } else if (st.status === 'manual-full-required') {
+    $('update-banner-title').textContent = `发现新版本 v${st.targetVersion}（含底层运行库更新）`;
+    $('update-banner-desc').textContent = '此版本升级了底层运行环境，请前往官网下载最新完整包。';
+    $('apply-update-btn').textContent = '前往官网下载 ↗';
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
+$('check-update').onclick = async () => {
+  $('check-update').disabled = true;
+  $('check-update').textContent = '检查中…';
+  const st = await generator.checkUpdate();
+  renderUpdateState(st);
+  if (st.status === 'up-to-date') {
+    $('check-update').textContent = '已是最新版';
+    setTimeout(() => {
+      if ($('check-update').textContent === '已是最新版') $('check-update').textContent = '检查更新';
+    }, 2500);
+  } else if (st.status === 'error') {
+    $('status').textContent = '检查更新未完成：' + (st.error || '请稍后重试');
+  }
+};
+
+$('update-notes-btn').onclick = () => generator.showUpdateNotes();
+$('apply-update-btn').onclick = async () => {
+  $('apply-update-btn').disabled = true;
+  try {
+    await generator.applyUpdate();
+  } catch (e) {
+    $('status').textContent = friendlyError(e);
+  } finally {
+    $('apply-update-btn').disabled = false;
+  }
+};
+
+generator.onUpdateState(st => renderUpdateState(st));
+generator.updateStatus().then(renderUpdateState).catch(() => {});
+
 refresh().catch(e => { $('status').textContent = friendlyError(e); });
