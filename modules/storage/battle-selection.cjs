@@ -81,14 +81,18 @@ function computeOutcomes(battles, outcomeEvents) {
 
 async function scanJsonlStream(input, visit, { rawIncludes = null, recoverTail = false, fileLabel = '', warnings = null } = {}) {
   const needle = rawIncludes ? Buffer.from(rawIncludes, 'utf8') : null;
-  let carry = null;
+  const maxLine = /(?:^|[/\\])parsed[/\\]fights[/\\][1-9]\d{0,3}\.jsonl(?:\.gz)?$/.test(fileLabel)
+    ? Math.min(formatLimits.jsonBytes, Math.max(formatLimits.jsonlLineBytes, 32 * 1024 * 1024))
+    : formatLimits.jsonlLineBytes;
+  const carryChunks = [];
+  let carryBytes = 0;
   let stopped = false;
   const handleLine = async (buf, start, end, isTail = false) => {
     let s = start, e = end;
     while (s < e && buf[s] <= 32) s++;
     while (e > s && buf[e - 1] <= 32) e--;
     if (s >= e) return true;
-    if (e - s > formatLimits.jsonlLineBytes) {
+    if (e - s > maxLine) {
       if (isTail && recoverTail) {
         warnings?.push({ file: fileLabel, discardedIncompleteTailBytes: e - s });
         return true;
@@ -105,7 +109,7 @@ async function scanJsonlStream(input, visit, { rawIncludes = null, recoverTail =
       row = JSON.parse(text);
     } catch (err) {
       if (isTail && recoverTail) {
-        warnings?.push({ file: fileLabel, discardedIncompleteTailBytes: buf.length - start });
+        warnings?.push({ file: fileLabel, discardedIncompleteTailBytes: e - start });
         return true;
       }
       throw Error('记录中段损坏：' + fileLabel + ' ' + err.message);
@@ -116,23 +120,51 @@ async function scanJsonlStream(input, visit, { rawIncludes = null, recoverTail =
   };
   try {
     for await (const chunk of input) {
-      const buf = carry ? Buffer.concat([carry, chunk]) : chunk;
       let start = 0;
-      while (start < buf.length) {
-        const nl = buf.indexOf(10, start);
-        if (nl < 0) break;
+      if (carryBytes > 0) {
+        const nl = chunk.indexOf(10);
+        if (nl < 0) {
+          carryBytes += chunk.length;
+          if (carryBytes > maxLine + 16) throw Error('日志单行过大：' + fileLabel);
+          carryChunks.push(chunk);
+          continue;
+        }
+        if (nl > 0) {
+          carryChunks.push(chunk.subarray(0, nl));
+          carryBytes += nl;
+        }
+        const full = carryChunks.length === 1 ? carryChunks[0] : Buffer.concat(carryChunks, carryBytes);
+        carryChunks.length = 0;
+        carryBytes = 0;
+        let end = full.length;
+        if (end > 0 && full[end - 1] === 13) end--;
+        if (!(await handleLine(full, 0, end, false))) { stopped = true; break; }
+        start = nl + 1;
+      }
+      while (start < chunk.length) {
+        const nl = chunk.indexOf(10, start);
+        if (nl < 0) {
+          const rem = chunk.subarray(start);
+          if (rem.length > maxLine + 16) throw Error('日志单行过大：' + fileLabel);
+          carryChunks.push(rem);
+          carryBytes = rem.length;
+          break;
+        }
         let end = nl;
-        if (end > start && buf[end - 1] === 13) end--;
-        if (!(await handleLine(buf, start, end, false))) { stopped = true; break; }
+        if (end > start && chunk[end - 1] === 13) end--;
+        if (!(await handleLine(chunk, start, end, false))) { stopped = true; break; }
         start = nl + 1;
       }
       if (stopped) break;
-      carry = start < buf.length ? Buffer.from(buf.subarray(start)) : null;
-      if (carry && carry.length > formatLimits.jsonlLineBytes + 16) {
-        throw Error('日志单行过大：' + fileLabel);
-      }
     }
-    if (!stopped && carry && carry.length) await handleLine(carry, 0, carry.length, true);
+    if (!stopped && carryBytes > 0) {
+      const full = carryChunks.length === 1 ? carryChunks[0] : Buffer.concat(carryChunks, carryBytes);
+      carryChunks.length = 0;
+      carryBytes = 0;
+      let end = full.length;
+      if (end > 0 && full[end - 1] === 13) end--;
+      await handleLine(full, 0, end, true);
+    }
   } finally {
     input.destroy();
   }

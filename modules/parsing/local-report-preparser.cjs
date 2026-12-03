@@ -28,7 +28,8 @@ const PRE_START_MS = 5000;
 const POST_END_MS = 1500;
 const HIT_TYPES = { 0: 'normal', 1: 'abrasion', 2: 'bash', 4: 'crit', 8: 'critHeal', 16: 'evade' };
 const SPILL_FIELDS = ['series', 'attributionSeries', 'hits', 'heals', 'buffRows', 'qi', 'resources', 'attributes'];
-const SECTION_CHUNK_SIZE = 512;
+const SECTION_CHUNK_SIZE = 256;
+const MAX_SECTION_LINE_BYTES = 256 * 1024;
 
 const ms = iso => (iso ? Date.parse(iso) : NaN);
 const hitType = flags => {
@@ -839,12 +840,29 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
           const { battlePath, ...fightBase } = f;
           await write(JSON.stringify({ section: 'head', fight: fightBase }) + '\n');
           for (const field of SPILL_FIELDS) {
+            const prefix = `{"section":${JSON.stringify(field)},"items":[`;
+            const baseBytes = Buffer.byteLength(prefix, 'utf8') + 3;
+            let batch = [];
+            let batchBytes = baseBytes;
+            const flushBatch = async () => {
+              if (!batch.length) return;
+              await write(prefix + batch.join(',') + ']}\n');
+              batch = [];
+              batchBytes = baseBytes;
+            };
             for (const chunkArr of iterateSpillChunks(fid, field)) {
-              for (let i = 0; i < chunkArr.length; i += SECTION_CHUNK_SIZE) {
-                const slice = chunkArr.slice(i, i + SECTION_CHUNK_SIZE);
-                await write(JSON.stringify({ section: field, items: slice }) + '\n');
+              for (let i = 0; i < chunkArr.length; i++) {
+                const itemJson = JSON.stringify(chunkArr[i]);
+                const itemLen = Buffer.byteLength(itemJson, 'utf8');
+                const needed = itemLen + (batch.length ? 1 : 0);
+                if (batch.length > 0 && (batch.length >= SECTION_CHUNK_SIZE || batchBytes + needed > MAX_SECTION_LINE_BYTES)) {
+                  await flushBatch();
+                }
+                batch.push(itemJson);
+                batchBytes += itemLen + (batch.length > 1 ? 1 : 0);
               }
             }
+            await flushBatch();
           }
         }
       });
