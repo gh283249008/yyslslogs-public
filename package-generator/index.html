@@ -1,24 +1,30 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; connect-src 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>燕云LOGS</title><link rel="stylesheet" href="style.css"></head>
 <body>
-<header class="app-header"><div class="brand"><img class="brand-logo" src="logo.svg" alt="" width="38" height="38"><div><strong>燕云<b>LOGS</b></strong><span class="brand-caption">记录工作台</span></div></div><div class="header-note"><i></i>本地记录 · 手动上传</div></header>
+<header class="app-header"><div class="brand"><img class="brand-logo" src="logo.svg" alt="" width="38" height="38"><div><strong>燕云<b>LOGS</b></strong><span class="brand-caption">记录工作台</span></div></div><div class="header-note"><i></i>场次自选 · 本地预解析 · 手动上传</div></header>
 <main>
-<div class="page-title"><div><span class="eyebrow">YOUR BATTLES, READY TO SHARE</span><h1>整理战斗，留存每一场。</h1><p>选择记录日期，生成上传包，再同步到你的报告库。</p></div><span class="version">采集器随附工具</span></div>
+<div class="page-title"><div><span class="eyebrow">YOUR BATTLES, READY TO SHARE</span><h1>整理战斗，留存每一场。</h1><p>可展开会话勾选指定战斗场次，支持大文件本地预解析加速上传，上传后可自动清理本地缓存。</p></div><span class="version">v0.4.9 上传工作台</span></div>
 <div class="workspace">
 <div class="library-column">
-<article class="panel library"><div class="panel-heading"><div><span class="step">01</span><h2>选择战斗记录</h2></div><button id="refresh" class="quiet">刷新列表</button></div>
+<article class="panel library"><div class="panel-heading"><div><span class="step">01</span><h2>选择战斗记录与场次</h2></div><button id="refresh" class="quiet">刷新列表</button></div>
 <div class="location"><div><span class="field-caption">记录来源</span><p id="source-path" class="path"></p></div><button id="source" class="text-button">更换目录</button></div>
-<div class="list-heading"><span>按日期选择 · 可多选</span><span id="selection-count">未选择</span></div><div id="list"></div>
-<div class="library-footer"><span class="hint-dot"></span>原始记录会保留；无需采集器正常退出。</div></article>
+<div class="list-heading"><span>按日期或会话选择 · 点击右侧“选场次”可精确勾选单场战斗</span><span id="selection-count">未选择</span></div><div id="list"></div>
+<div class="library-footer"><span class="hint-dot"></span>默认保留原始记录；支持正在采集时导出已完成场次。</div></article>
 <article class="panel export"><div class="panel-heading"><div><span class="step">02</span><h2>生成上传包</h2></div><button id="open" class="quiet">打开文件夹 ↗</button></div>
 <div class="location"><div><span class="field-caption">保存到</span><p id="output-path" class="path"></p></div><button id="destination" class="text-button">更换</button></div>
-<div class="export-action"><span>每个会话生成一个 <code>.yylogs</code> 文件</span><button id="generate" class="primary">生成所选压缩包 <span aria-hidden="true">→</span></button></div>
-<progress id="progress" value="0" max="100" aria-label="打包进度"></progress><pre id="status" class="status" role="status">勾选上方记录后，即可生成上传包。</pre></article>
+<label class="option-card" for="local-preparse"><input id="local-preparse" type="checkbox"><div><strong>先在本地预解析为轻量报告包（可选 · 推荐大文件）</strong><span>在本机完成伤害、增益覆盖与 rDPS 计算后再封装，体积通常缩小 90% 以上，上传后免去服务器长时冷解析且照常参与全站排名。</span></div></label>
+<div class="export-action"><span id="export-hint">每个所选会话生成一个 <code>.yylogs</code> 文件</span><button id="generate" class="primary">生成所选压缩包 <span aria-hidden="true">→</span></button></div>
+<progress id="progress" value="0" max="100" aria-label="打包进度"></progress><pre id="status" class="status" role="status">勾选上方记录（或展开勾选指定场次）后，即可生成上传包。</pre></article>
 </div>
 <aside class="panel upload-panel"><div class="panel-heading"><div><span class="step">03</span><h2>同步到报告库</h2></div><span class="domain">ONLINE</span></div>
 <div class="account-card"><div class="account-heading"><img class="avatar" src="logo.svg" alt=""><div><strong>燕云LOGS 账号</strong><p id="account" role="status">未登录</p></div><button id="logout" class="text-button" disabled>退出</button></div>
 <div id="login-fields"><label class="field-label" for="username">用户名</label><input id="username" placeholder="输入网站用户名" autocomplete="username"><label class="field-label" for="password">密码</label><input id="password" type="password" placeholder="输入密码" autocomplete="current-password"><button id="login" class="secondary full">登录账号</button><p class="privacy-note">yylogs.dreemurr.net · 密码不保存在本机</p></div></div>
-<div class="upload-file-heading"><label class="field-label" for="packages">上传文件</label><button id="select-package" class="text-button">选择已有包 ＋</button></div><select id="packages" multiple size="4"><option value="" disabled selected>生成或选择 yylogs 文件</option></select><p class="file-help">新加入的文件默认全选。按 Ctrl 可调整选择，上传后仅保留失败或待传项的选中状态。</p>
+<div class="upload-file-heading"><label class="field-label" for="packages">上传文件</label><div class="inline-actions"><button id="filter-package-fights" class="text-button" disabled>包内选场次</button><button id="select-package" class="text-button">选择已有包 ＋</button></div></div><select id="packages" multiple size="4"><option value="" disabled selected>生成或选择 yylogs 文件</option></select><div id="package-fights-panel" class="pkg-fights-panel" hidden></div><p class="file-help">新加入的文件默认全选。支持对已有原始包筛选场次或上传前本地预解析。</p>
+<div class="upload-options">
+<label class="compact-option" for="upload-preparse"><input id="upload-preparse" type="checkbox"><span>对未预解析的原始包先本地预解析再上传（大文件推荐）</span></label>
+<label class="compact-option" for="auto-clean-packages"><input id="auto-clean-packages" type="checkbox"><span>上传完成后自动删除本地报告缓存（.yylogs / 预解析包）</span></label>
+<label class="compact-option sub-option" id="auto-clean-sessions-row" for="auto-clean-sessions"><input id="auto-clean-sessions" type="checkbox" disabled><span>整段会话全部上传后同时清理原始 sessions 记录（采集中自动保护）</span></label>
+</div>
 <div class="transfer-card"><div class="transfer-heading"><span id="transfer-label">等待上传</span><strong id="transfer-percent">—</strong></div><progress id="upload-progress" value="0" max="100" aria-label="上传进度"></progress><div class="transfer-metrics"><span id="transfer-size">尚未传输</span><span id="transfer-speed">— MiB/s</span></div></div>
 <button id="upload" class="primary full" disabled>上传所选包 <span aria-hidden="true">↑</span></button><button id="stop-upload" class="danger full" disabled>停止上传并清理</button><pre id="upload-status" class="status upload-status" role="status">登录后手动上传。断线后可重新选择同一个包继续。</pre><div id="task-panel" hidden><div class="upload-file-heading"><span class="field-label">账号上传任务</span><button id="refresh-tasks" class="text-button">刷新</button></div><div id="task-list"></div></div><div class="upload-note"><span>只在你点击上传后传输</span><span>不会后台自动上传</span></div></aside>
 </div></main><footer>燕云LOGS <span>让每一次战斗都有迹可循</span></footer><script src="renderer.js"></script></body></html>

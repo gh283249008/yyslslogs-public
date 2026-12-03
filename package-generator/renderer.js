@@ -1,49 +1,582 @@
-function updateSelection(){const n=document.querySelectorAll('[data-id]:checked').length;document.getElementById('selection-count').textContent=n?'已选 '+n+' 个会话':'未选择';}
-const $=id=>document.getElementById(id);let busy=false;
-async function refresh(){const data=await generator.scan();$('source-path').textContent=data.root;$('source-path').title=data.root;$('output-path').textContent=data.output;$('output-path').title=data.output;$('list').replaceChildren();
- const days=[...new Set(data.sessions.map(s=>s.date))];for(const day of days){const section=document.createElement('section'),label=document.createElement('label'),all=document.createElement('input');all.type='checkbox';label.append(all,day);const count=document.createElement('span');count.className='day-count';count.textContent=data.sessions.filter(s=>s.date===day).length+' 个会话';label.append(count);section.append(label);
-  for(const s of data.sessions.filter(s=>s.date===day)){const row=document.createElement('label');row.className='row';const box=document.createElement('input');box.type='checkbox';box.dataset.id=s.id;box.onchange=()=>{const boxes=[...section.querySelectorAll('[data-id]')];all.checked=boxes.every(b=>b.checked);all.indeterminate=!all.checked&&boxes.some(b=>b.checked);updateSelection();};const info=document.createElement('div'),time=document.createElement('div'),id=document.createElement('div'),tag=document.createElement('span');info.className='session-info';time.className='session-time';time.textContent=s.time+' 开始的会话';id.className='session-id';id.textContent=s.label;id.title=s.label;tag.className='session-tag'+(s.interrupted?' interrupted':'');tag.textContent=s.statisticsOnly?'仅结算统计':s.interrupted?'可恢复打包':'记录完整';info.append(time,id);row.append(box,info,tag);section.append(row);}
-  all.onchange=()=>{all.indeterminate=false;section.querySelectorAll('[data-id]').forEach(box=>box.checked=all.checked);updateSelection();};$('list').append(section);
- }if(!days.length)$('list').textContent='没有找到记录。请选择包含各会话文件夹的 sessions 目录。';updateSelection();}
-for(const [id,kind]of [['source','source'],['destination','output']])$(id).onclick=async()=>{await generator.choose(kind);await refresh();};
-$('refresh').onclick=refresh;$('open').onclick=()=>generator.open();
-$('generate').onclick=async()=>{if(busy)return;const ids=[...document.querySelectorAll('[data-id]:checked')].map(e=>e.dataset.id);if(!ids.length){$('status').textContent='请勾选需要生成的日期或会话。';return;}busy=true;document.querySelectorAll('button,input').forEach(e=>e.disabled=true);try{const results=await generator.generate(ids);for(const r of results)if(r.ok)addPackage(r.path);$('status').textContent=results.map(r=>r.ok?'已生成：'+r.path+'（'+(r.bytes/1024**2).toFixed(1)+' MiB）'+(r.warnings.length?'\n已跳过未写完的末尾记录：'+r.warnings.map(w=>w.file).join('、'):''):'失败：'+r.session+'\n'+r.error).join('\n\n');$('progress').value=100;}catch(e){$('status').textContent=e.message;}finally{busy=false;document.querySelectorAll('button,input').forEach(e=>e.disabled=false);syncUpload();}};
-generator.progress(p=>{$('progress').value=p.done/p.total*100;$('status').textContent=p.session+'\n正在压缩 '+p.done+'/'+p.total+' · '+p.file;});refresh().catch(e=>$('status').textContent=e.message);
+const $ = id => document.getElementById(id);
+let busy = false, loggedIn = false, uploading = false;
 
-let loggedIn=false,uploading=false;
-function addPackage(file){
- let option=[...$('packages').options].find(o=>o.value===file);
- if(!option){option=document.createElement('option');option.value=file;option.textContent=file.split(/[\\\\/]/).pop();$('packages').append(option);}
- option.selected=true;syncUpload();
+// Per-session fight selection: Map<sessionId, { total: number, selected: Set<string>, battles: Array }>
+const sessionFights = new Map();
+// Per-package fight selection: Map<filePath, { mode: string, total: number, selected: Set<string>, battles: Array }>
+const packageFights = new Map();
+
+function fmtBytes(n) {
+  if (!Number.isFinite(n) || n <= 0) return '';
+  if (n >= 1024 ** 3) return (n / 1024 ** 3).toFixed(2) + ' GiB';
+  if (n >= 1024 ** 2) return (n / 1024 ** 2).toFixed(1) + ' MiB';
+  return Math.max(1, Math.round(n / 1024)) + ' KiB';
 }
-$('packages').onchange=syncUpload;
-function syncUpload(){$('upload').disabled=!loggedIn||uploading||![...$('packages').selectedOptions].some(o=>o.value);$('stop-upload').disabled=!uploading;$('logout').disabled=!loggedIn||uploading;$('login').disabled=loggedIn||uploading;$('login-fields').hidden=loggedIn;for(const id of ['generate','source','destination','refresh','select-package'])$(id).disabled=busy||uploading;}
-$('login').onclick=async()=>{try{$('login').disabled=true;const u=await generator.login($('username').value,$('password').value);loggedIn=true;$('account').textContent='已登录：'+u.username;await refreshTasks();}catch(e){$('account').textContent=e.message;}finally{$('password').value='';syncUpload();}};
-$('logout').onclick=async()=>{try{await generator.logout();}catch(e){$('upload-status').textContent=e.message;}loggedIn=false;$('account').textContent='未登录';$('task-panel').hidden=true;syncUpload();};
-$('select-package').onclick=async()=>{const files=await generator.selectPackage();for(const file of files||[])addPackage(file);};
-generator.batchResult(result=>{
- const o=[...$('packages').options].find(o=>o.value===result.file);
- if(!o)return;
- const name=result.file.split(/[\\\\/]/).pop();
- o.selected=result.status!=='complete';
- o.textContent=name+' · '+(result.status==='complete'?'报告编号：'+result.id:result.status==='failed'?result.error:'待上传');
+
+function fmtDur(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  const m = Math.floor(s / 60), r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function updateSelection() {
+  const checked = [...document.querySelectorAll('[data-id]:checked')];
+  if (!checked.length) {
+    $('selection-count').textContent = '未选择';
+    return;
+  }
+  let partialCount = 0;
+  for (const box of checked) {
+    const sf = sessionFights.get(box.dataset.id);
+    if (sf && sf.selected.size > 0 && sf.selected.size < sf.total) partialCount++;
+  }
+  $('selection-count').textContent = `已选 ${checked.length} 个会话` + (partialCount ? `（${partialCount} 个已指定场次）` : '');
+}
+
+function applySettingsToUi(s) {
+  if (!s) return;
+  $('local-preparse').checked = !!s.localPreparse;
+  $('upload-preparse').checked = !!s.uploadPreparse;
+  $('auto-clean-packages').checked = !!s.autoCleanPackages;
+  $('auto-clean-sessions').checked = !!s.autoCleanPackages && !!s.autoCleanSessions;
+  $('auto-clean-sessions').disabled = busy || uploading || !$('auto-clean-packages').checked;
+  $('auto-clean-sessions-row').classList.toggle('muted-sub', !$('auto-clean-packages').checked);
+  const codeEl = document.createElement('code');
+  if ($('local-preparse').checked) {
+    codeEl.textContent = '.parsed.yylogs';
+    $('export-hint').replaceChildren('将生成轻量预解析包 ', codeEl);
+  } else {
+    codeEl.textContent = '.yylogs';
+    $('export-hint').replaceChildren('每个所选会话生成一个 ', codeEl, ' 文件');
+  }
+}
+
+async function saveSettingsPatch(patch) {
+  try {
+    const next = await generator.settings(patch);
+    applySettingsToUi(next);
+  } catch (e) {
+    $('upload-status').textContent = friendlyError(e);
+  }
+}
+
+$('local-preparse').onchange = () => saveSettingsPatch({ localPreparse: $('local-preparse').checked });
+$('upload-preparse').onchange = () => saveSettingsPatch({ uploadPreparse: $('upload-preparse').checked });
+$('auto-clean-packages').onchange = () => saveSettingsPatch({
+  autoCleanPackages: $('auto-clean-packages').checked,
+  autoCleanSessions: $('auto-clean-packages').checked ? $('auto-clean-sessions').checked : false,
 });
-$('upload').onclick=async()=>{
- const files=[...$('packages').selectedOptions].map(o=>o.value).filter(Boolean);
- if(!files.length||uploading)return;
- uploading=true;$('packages').disabled=true;syncUpload();
- try{
-   const results=await generator.batch(files);
-   $('transfer-label').textContent='本次上传结束';
-   $('upload-status').textContent=results.map(r=>r.file.split(/[\\\\/]/).pop()+' · '+(r.status==='complete'?'报告编号：'+r.id:r.status==='failed'?r.error:'待上传')).join('\n');
- }catch(e){$('upload-status').textContent=friendlyError(e);}
- finally{uploading=false;$('packages').disabled=false;syncUpload();await refreshTasks();}
+$('auto-clean-sessions').onchange = () => saveSettingsPatch({ autoCleanSessions: $('auto-clean-sessions').checked });
+
+function renderFightListDrawer(drawer, state, onChange) {
+  drawer.replaceChildren();
+  if (!state.battles.length) {
+    const empty = document.createElement('div');
+    empty.className = 'fight-empty';
+    empty.textContent = '此记录暂无可单独筛选的完整战斗场次。';
+    drawer.append(empty);
+    return;
+  }
+  const bar = document.createElement('div');
+  bar.className = 'fight-toolbar';
+  const summary = document.createElement('span');
+  const updateSummary = () => {
+    const kills = state.battles.filter(b => b.outcome === 'kill').length;
+    summary.textContent = `共 ${state.total} 场（击杀 ${kills} · 团灭 ${state.total - kills}）· 已选 ${state.selected.size} 场`;
+  };
+  const actions = document.createElement('div');
+  actions.className = 'fight-toolbar-actions';
+  const mkBtn = (label, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'mini-action';
+    b.textContent = label;
+    b.onclick = () => { fn(); syncChecks(); updateSummary(); onChange(); };
+    return b;
+  };
+  actions.append(
+    mkBtn('全选', () => { state.selected = new Set(state.battles.map(b => b.path)); }),
+    mkBtn('仅击杀', () => {
+      const ks = state.battles.filter(b => b.outcome === 'kill').map(b => b.path);
+      state.selected = new Set(ks.length ? ks : []);
+    }),
+    mkBtn('清空', () => { state.selected.clear(); })
+  );
+  bar.append(summary, actions);
+  drawer.append(bar);
+
+  const list = document.createElement('div');
+  list.className = 'fight-items';
+  const checkEls = [];
+  for (const b of state.battles) {
+    const item = document.createElement('label');
+    item.className = 'fight-item';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.dataset.battlePath = b.path;
+    cb.checked = state.selected.has(b.path);
+    cb.onchange = () => {
+      if (cb.checked) state.selected.add(b.path);
+      else state.selected.delete(b.path);
+      updateSummary();
+      onChange();
+    };
+    checkEls.push([cb, b.path]);
+    const idx = document.createElement('span');
+    idx.className = 'fight-idx';
+    idx.textContent = '#' + b.index;
+    const badge = document.createElement('span');
+    badge.className = 'fight-outcome ' + (b.outcome === 'kill' ? 'kill' : 'wipe');
+    badge.textContent = b.outcome === 'kill' ? '击杀' : '团灭';
+    const name = document.createElement('span');
+    name.className = 'fight-name';
+    name.textContent = b.name;
+    name.title = b.name;
+    const meta = document.createElement('span');
+    meta.className = 'fight-meta';
+    meta.textContent = `${fmtDur(b.durationSec)} · ${b.startTimeText}${b.players ? ' · ' + b.players + '人' : ''}`;
+    item.append(cb, idx, badge, name, meta);
+    list.append(item);
+  }
+  function syncChecks() {
+    for (const [cb, p] of checkEls) cb.checked = state.selected.has(p);
+  }
+  updateSummary();
+  drawer.append(list);
+}
+
+async function refresh() {
+  const data = await generator.scan();
+  $('source-path').textContent = data.root;
+  $('source-path').title = data.root;
+  $('output-path').textContent = data.output;
+  $('output-path').title = data.output;
+  applySettingsToUi(data.settings);
+  $('list').replaceChildren();
+  const validKeys = new Set(data.sessions.map(s => s.id));
+  for (const k of sessionFights.keys()) if (!validKeys.has(k)) sessionFights.delete(k);
+
+  const days = [...new Set(data.sessions.map(s => s.date))];
+  for (const day of days) {
+    const section = document.createElement('section');
+    const label = document.createElement('label');
+    const all = document.createElement('input');
+    all.type = 'checkbox';
+    label.append(all, day);
+    const count = document.createElement('span');
+    count.className = 'day-count';
+    count.textContent = data.sessions.filter(s => s.date === day).length + ' 个会话';
+    label.append(count);
+    section.append(label);
+
+    const syncDayCheckbox = () => {
+      const boxes = [...section.querySelectorAll('[data-id]')];
+      all.checked = boxes.length > 0 && boxes.every(b => b.checked);
+      all.indeterminate = !all.checked && boxes.some(b => b.checked);
+      updateSelection();
+    };
+
+    for (const s of data.sessions.filter(s => s.date === day)) {
+      const row = document.createElement('label');
+      row.className = 'row';
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.dataset.id = s.id;
+      box.onchange = syncDayCheckbox;
+
+      const info = document.createElement('div');
+      info.className = 'session-info';
+      const time = document.createElement('div');
+      time.className = 'session-time';
+      const sizeStr = fmtBytes(s.rawBytes);
+      const countStr = s.battleCount ? ` · ${s.battleCount} 场` : '';
+      time.textContent = s.time + ' 开始的会话' + countStr + (sizeStr ? ` · ${sizeStr}` : '');
+      const id = document.createElement('div');
+      id.className = 'session-id';
+      id.textContent = s.label + (s.rawBytes >= 300 * 1024 ** 2 ? ' · 大体积记录，推荐勾选本地预解析' : '');
+      id.title = s.label;
+      info.append(time, id);
+
+      const fightBtn = document.createElement('button');
+      fightBtn.type = 'button';
+      fightBtn.className = 'fight-toggle';
+      const updateFightBtnText = () => {
+        const st = sessionFights.get(s.id);
+        if (!st) {
+          fightBtn.textContent = '选场次 ▾';
+          fightBtn.classList.remove('active-filter');
+        } else if (st.selected.size < st.total) {
+          fightBtn.textContent = `已选 ${st.selected.size}/${st.total} 场`;
+          fightBtn.classList.add('active-filter');
+        } else {
+          fightBtn.textContent = `全部 ${st.total} 场`;
+          fightBtn.classList.remove('active-filter');
+        }
+      };
+      updateFightBtnText();
+
+      const tag = document.createElement('span');
+      tag.className = 'session-tag' + (s.interrupted ? ' interrupted' : '');
+      tag.textContent = s.statisticsOnly ? '仅结算统计' : s.interrupted ? '可恢复打包' : '记录完整';
+
+      const drawer = document.createElement('div');
+      drawer.className = 'fight-drawer';
+      drawer.hidden = true;
+
+      fightBtn.onclick = async e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (busy || uploading) return;
+        if (!drawer.hidden) {
+          drawer.hidden = true;
+          return;
+        }
+        drawer.hidden = false;
+        let st = sessionFights.get(s.id);
+        if (!st) {
+          drawer.textContent = '正在读取会话战斗列表…';
+          try {
+            const inspected = await generator.inspectSession(s.id);
+            st = {
+              total: inspected.totalBattles,
+              battles: inspected.battles,
+              selected: new Set(inspected.battles.map(b => b.path)),
+            };
+            sessionFights.set(s.id, st);
+          } catch (err) {
+            drawer.textContent = '读取场次失败：' + friendlyError(err);
+            return;
+          }
+        }
+        renderFightListDrawer(drawer, st, () => {
+          if (st.selected.size > 0 && !box.checked) {
+            box.checked = true;
+          } else if (st.selected.size === 0 && box.checked) {
+            box.checked = false;
+          }
+          updateFightBtnText();
+          syncDayCheckbox();
+        });
+        updateFightBtnText();
+      };
+
+      row.append(box, info, fightBtn, tag);
+      section.append(row, drawer);
+    }
+    all.onchange = () => {
+      all.indeterminate = false;
+      section.querySelectorAll('[data-id]').forEach(box => { box.checked = all.checked; });
+      updateSelection();
+    };
+    $('list').append(section);
+  }
+  if (!days.length) $('list').textContent = '没有找到记录。请选择包含各会话文件夹的 sessions 目录。';
+  updateSelection();
+}
+
+for (const [id, kind] of [['source', 'source'], ['destination', 'output']]) {
+  $(id).onclick = async () => { await generator.choose(kind); await refresh(); };
+}
+$('refresh').onclick = refresh;
+$('open').onclick = () => generator.open();
+
+$('generate').onclick = async () => {
+  if (busy) return;
+  const checkedBoxes = [...document.querySelectorAll('[data-id]:checked')];
+  if (!checkedBoxes.length) {
+    $('status').textContent = '请勾选需要生成的日期或会话。';
+    return;
+  }
+  const items = [];
+  for (const box of checkedBoxes) {
+    const id = box.dataset.id;
+    const sf = sessionFights.get(id);
+    if (sf && sf.total > 0 && sf.selected.size === 0) {
+      $('status').textContent = '存在已展开但清空了全部场次的会话，请至少勾选 1 场战斗或取消勾选该会话。';
+      return;
+    }
+    const selectedPaths = sf && sf.selected.size > 0 && sf.selected.size < sf.total ? [...sf.selected] : null;
+    items.push({ id, selectedPaths });
+  }
+  const localPreparse = $('local-preparse').checked;
+  busy = true;
+  $('progress').value = 0;
+  document.querySelectorAll('button,input,select').forEach(e => { e.disabled = true; });
+  try {
+    const results = await generator.generate({ items, localPreparse });
+    for (const r of results) if (r.ok) addPackage(r.path, r.mode === 'parsed-v1');
+    $('status').textContent = results.map(r => {
+      if (!r.ok) return '失败：' + r.session + '\n' + r.error;
+      const modeLabel = r.mode === 'parsed-v1' ? ' · 本地预解析包' : '';
+      const fightLabel = r.selectedFights && r.totalFights && r.selectedFights < r.totalFights
+        ? ` · 已选 ${r.selectedFights}/${r.totalFights} 场`
+        : r.totalFights ? ` · 共 ${r.totalFights} 场` : '';
+      const warnLabel = r.warnings?.length ? '\n已跳过未写完的末尾记录：' + r.warnings.map(w => w.file).join('、') : '';
+      return `已生成：${r.path}（${(r.bytes / 1024 ** 2).toFixed(2)} MiB${modeLabel}${fightLabel}）${warnLabel}`;
+    }).join('\n\n');
+    $('progress').value = 100;
+  } catch (e) {
+    $('status').textContent = friendlyError(e);
+  } finally {
+    busy = false;
+    document.querySelectorAll('button,input,select').forEach(e => { e.disabled = false; });
+    syncUpload();
+  }
 };
-$('stop-upload').onclick=()=>{generator.stopUpload();$('upload-status').textContent='正在停止并清理…';};
-generator.uploadProgress(p=>{$('transfer-label').textContent=p.stage==='committing'?'服务器校验中':p.stage==='complete'?'上传完成':'正在上传';$('transfer-percent').textContent=(p.done/p.total*100).toFixed(0)+'%';$('transfer-size').textContent=(p.done/1024**2).toFixed(1)+' / '+(p.total/1024**2).toFixed(1)+' MiB';$('transfer-speed').textContent=p.speed?(p.speed/1024**2).toFixed(2)+' MiB/s':'— MiB/s';if(p.stage==='committing')$('stop-upload').disabled=true;$('upload-progress').value=p.done/p.total*100;$('upload-status').textContent=p.stage==='committing'?'上传已收齐，服务器正在校验和分析…':p.stage==='complete'?'上传完成':'服务器已收到 '+(p.done/p.total*100).toFixed(0)+'% · '+(p.speed/1024**2).toFixed(2)+' MiB/s';});
 
-$('password').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('login').disabled)$('login').click();});
+generator.progress(p => {
+  $('progress').value = p.total ? (p.done / p.total * 100) : 0;
+  $('status').textContent = p.session + '\n' + (p.total === 10 ? p.file : `正在压缩 ${p.done}/${p.total} · ${p.file}`);
+});
 
-function friendlyError(e){return e.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');}
-async function refreshTasks(){if(!loggedIn)return;$('task-panel').hidden=false;try{const tasks=await generator.tasks();$('task-list').replaceChildren();if(!tasks.length){$('task-list').textContent='暂无未完成的上传任务';return;}for(const t of tasks){const row=document.createElement('div');row.className='task-row';const label=document.createElement('span');label.textContent=new Date(t.created).toLocaleString('zh-CN')+' · '+(t.bytes/1024**2).toFixed(1)+' MiB · '+(t.status==='committing'?'分析中':'待完成');const cancel=document.createElement('button');cancel.className='text-button';cancel.textContent='取消并清理';cancel.disabled=uploading||t.status==='committing';cancel.onclick=async()=>{cancel.disabled=true;try{const r=await generator.cancelTask(t.id);if(r.cancelled)$('upload-status').textContent='旧任务已清理，可以重新点击上传。';}catch(e){$('upload-status').textContent=friendlyError(e);}finally{await refreshTasks();}};row.append(label,cancel);$('task-list').append(row);}}catch(e){$('task-list').textContent=friendlyError(e);}}
-$('refresh-tasks').onclick=refreshTasks;
+function formatPackageOptionText(file, suffix = '') {
+  const base = file.split(/[\\/]/).pop();
+  const pf = packageFights.get(file);
+  const filterNote = pf && pf.selected.size < pf.total ? ` [已选 ${pf.selected.size}/${pf.total} 场]` : '';
+  return base + filterNote + (suffix ? ' · ' + suffix : '');
+}
+
+function addPackage(file, isParsed = false) {
+  const placeholder = [...$('packages').options].find(o => !o.value);
+  if (placeholder) placeholder.selected = false;
+  let option = [...$('packages').options].find(o => o.value === file);
+  if (!option) {
+    option = document.createElement('option');
+    option.value = file;
+    option.dataset.parsed = isParsed || /\.parsed(?:-\d+)?\.yylogs$/i.test(file) ? '1' : '';
+    option.textContent = formatPackageOptionText(file);
+    $('packages').append(option);
+  }
+  option.selected = true;
+  syncUpload();
+}
+
+$('packages').onchange = () => {
+  $('package-fights-panel').hidden = true;
+  syncUpload();
+};
+
+function syncUpload() {
+  const selectedOpts = [...$('packages').selectedOptions].filter(o => o.value);
+  $('upload').disabled = !loggedIn || uploading || !selectedOpts.length;
+  $('stop-upload').disabled = !uploading;
+  $('logout').disabled = !loggedIn || uploading;
+  $('login').disabled = loggedIn || uploading;
+  $('login-fields').hidden = loggedIn;
+  $('filter-package-fights').disabled = busy || uploading || selectedOpts.length !== 1;
+  for (const id of ['generate', 'source', 'destination', 'refresh', 'select-package', 'local-preparse', 'upload-preparse', 'auto-clean-packages']) {
+    $(id).disabled = busy || uploading;
+  }
+  $('auto-clean-sessions').disabled = busy || uploading || !$('auto-clean-packages').checked;
+  $('auto-clean-sessions-row').classList.toggle('muted-sub', !$('auto-clean-packages').checked);
+}
+
+$('filter-package-fights').onclick = async () => {
+  const selectedOpts = [...$('packages').selectedOptions].filter(o => o.value);
+  if (selectedOpts.length !== 1) return;
+  const opt = selectedOpts[0];
+  const file = opt.value;
+  const panel = $('package-fights-panel');
+  if (!panel.hidden && panel.dataset.file === file) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  panel.dataset.file = file;
+  let pf = packageFights.get(file);
+  if (!pf) {
+    panel.textContent = '正在读取压缩包内战斗场次…';
+    try {
+      const info = await generator.inspectPackage(file);
+      pf = {
+        mode: info.mode,
+        total: info.totalBattles,
+        battles: info.battles,
+        selected: new Set(info.battles.map(b => b.path)),
+      };
+      packageFights.set(file, pf);
+    } catch (e) {
+      panel.textContent = '读取失败：' + friendlyError(e);
+      return;
+    }
+  }
+  if (pf.mode === 'parsed-v1') {
+    panel.textContent = `该文件为已封装的预解析报告包（含 ${pf.total} 场战斗），可直接高速上传。`;
+    return;
+  }
+  renderFightListDrawer(panel, pf, () => {
+    opt.textContent = formatPackageOptionText(file);
+    syncUpload();
+  });
+};
+
+$('login').onclick = async () => {
+  try {
+    $('login').disabled = true;
+    const u = await generator.login($('username').value, $('password').value);
+    loggedIn = true;
+    $('account').textContent = '已登录：' + u.username;
+    await refreshTasks();
+  } catch (e) {
+    $('account').textContent = friendlyError(e);
+  } finally {
+    $('password').value = '';
+    syncUpload();
+  }
+};
+
+$('logout').onclick = async () => {
+  try { await generator.logout(); } catch (e) { $('upload-status').textContent = friendlyError(e); }
+  loggedIn = false;
+  $('account').textContent = '未登录';
+  $('task-panel').hidden = true;
+  syncUpload();
+};
+
+$('select-package').onclick = async () => {
+  const files = await generator.selectPackage();
+  for (const file of files || []) addPackage(file);
+};
+
+generator.batchResult(result => {
+  const o = [...$('packages').options].find(opt => opt.value === result.file);
+  if (!o) return;
+  if (result.status === 'complete' && result.cleanup?.packageDeleted) {
+    packageFights.delete(result.file);
+    o.remove();
+    return;
+  }
+  o.selected = result.status !== 'complete';
+  const statusText = result.status === 'complete'
+    ? '报告编号：' + result.id
+    : result.status === 'failed' ? result.error : '待上传';
+  o.textContent = formatPackageOptionText(result.file, statusText);
+});
+
+$('upload').onclick = async () => {
+  const selectedOpts = [...$('packages').selectedOptions].filter(o => o.value);
+  if (!selectedOpts.length || uploading) return;
+  const items = [];
+  for (const o of selectedOpts) {
+    const file = o.value;
+    const pf = packageFights.get(file);
+    if (pf && pf.mode !== 'parsed-v1' && pf.total > 0 && pf.selected.size === 0) {
+      $('upload-status').textContent = '所选包内战斗场次已全部清空，请至少勾选 1 场战斗。';
+      return;
+    }
+    const selectedPaths = pf && pf.mode !== 'parsed-v1' && pf.selected.size > 0 && pf.selected.size < pf.total
+      ? [...pf.selected]
+      : null;
+    items.push({ file, selectedPaths });
+  }
+  uploading = true;
+  $('packages').disabled = true;
+  $('package-fights-panel').hidden = true;
+  syncUpload();
+  try {
+    const results = await generator.batch({
+      items,
+      uploadPreparse: $('upload-preparse').checked,
+      autoCleanPackages: $('auto-clean-packages').checked,
+      autoCleanSessions: $('auto-clean-packages').checked && $('auto-clean-sessions').checked,
+    });
+    $('transfer-label').textContent = '本次上传结束';
+    let anySessionDeleted = false;
+    $('upload-status').textContent = results.map(r => {
+      const name = r.file.split(/[\\/]/).pop();
+      if (r.status === 'complete') {
+        if (r.cleanup?.sessionDeleted) anySessionDeleted = true;
+        const cleanNote = r.cleanup?.note ? `（${r.cleanup.note}）` : '';
+        return `${name} · 报告编号：${r.id}${cleanNote}`;
+      }
+      if (r.status === 'failed') return `${name} · ${r.error}`;
+      return `${name} · 待上传`;
+    }).join('\n');
+    if (anySessionDeleted) await refresh();
+  } catch (e) {
+    $('upload-status').textContent = friendlyError(e);
+  } finally {
+    uploading = false;
+    $('packages').disabled = false;
+    syncUpload();
+    await refreshTasks();
+  }
+};
+
+$('stop-upload').onclick = () => {
+  generator.stopUpload();
+  $('upload-status').textContent = '正在停止并清理…';
+};
+
+generator.uploadProgress(p => {
+  if (p.stage === 'preparsing') {
+    const pct = p.total ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
+    $('transfer-label').textContent = '正在本地预解析';
+    $('transfer-percent').textContent = pct + '%';
+    $('transfer-size').textContent = p.detail || '本地解析中…';
+    $('transfer-speed').textContent = '本机加速';
+    $('upload-progress').value = pct;
+    $('upload-status').textContent = (p.detail || '正在本地预解析报告…') + '（完成后自动开始传输）';
+    return;
+  }
+  $('transfer-label').textContent = p.stage === 'committing' ? '服务器校验中' : p.stage === 'complete' ? '上传完成' : '正在上传';
+  $('transfer-percent').textContent = (p.done / Math.max(1, p.total) * 100).toFixed(0) + '%';
+  $('transfer-size').textContent = (p.done / 1024 ** 2).toFixed(1) + ' / ' + (p.total / 1024 ** 2).toFixed(1) + ' MiB';
+  $('transfer-speed').textContent = p.speed ? (p.speed / 1024 ** 2).toFixed(2) + ' MiB/s' : '— MiB/s';
+  if (p.stage === 'committing') $('stop-upload').disabled = true;
+  $('upload-progress').value = p.done / Math.max(1, p.total) * 100;
+  $('upload-status').textContent = p.stage === 'committing'
+    ? '上传已收齐，服务器正在校验和入库…'
+    : p.stage === 'complete'
+      ? '上传完成'
+      : '服务器已收到 ' + (p.done / Math.max(1, p.total) * 100).toFixed(0) + '% · ' + (p.speed / 1024 ** 2).toFixed(2) + ' MiB/s';
+});
+
+$('password').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !$('login').disabled) $('login').click();
+});
+
+function friendlyError(e) {
+  return (e?.message || String(e)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+}
+
+async function refreshTasks() {
+  if (!loggedIn) return;
+  $('task-panel').hidden = false;
+  try {
+    const tasks = await generator.tasks();
+    $('task-list').replaceChildren();
+    if (!tasks.length) {
+      $('task-list').textContent = '暂无未完成的上传任务';
+      return;
+    }
+    for (const t of tasks) {
+      const row = document.createElement('div');
+      row.className = 'task-row';
+      const label = document.createElement('span');
+      label.textContent = new Date(t.created).toLocaleString('zh-CN') + ' · ' + (t.bytes / 1024 ** 2).toFixed(1) + ' MiB · ' + (t.status === 'committing' ? '分析中' : '待完成');
+      const cancel = document.createElement('button');
+      cancel.className = 'text-button';
+      cancel.textContent = '取消并清理';
+      cancel.disabled = uploading || t.status === 'committing';
+      cancel.onclick = async () => {
+        cancel.disabled = true;
+        try {
+          const r = await generator.cancelTask(t.id);
+          if (r.cancelled) $('upload-status').textContent = '旧任务已清理，可以重新点击上传。';
+        } catch (e) {
+          $('upload-status').textContent = friendlyError(e);
+        } finally {
+          await refreshTasks();
+        }
+      };
+      row.append(label, cancel);
+      $('task-list').append(row);
+    }
+  } catch (e) {
+    $('task-list').textContent = friendlyError(e);
+  }
+}
+$('refresh-tasks').onclick = refreshTasks;
+
+refresh().catch(e => { $('status').textContent = friendlyError(e); });

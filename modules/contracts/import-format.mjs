@@ -1,5 +1,15 @@
 export const SIDECARS = ['fight-outcome-events.jsonl', 'identities.json', 'attribution-revisions.json', 'damage-events.jsonl', 'buff-events.jsonl', 'settlement-details.jsonl', 'encounter-events.jsonl', 'attribute-events.jsonl', 'auxiliary-number-tips.jsonl', 'resource-states.jsonl'];
+export const PARSED_MODE = 'parsed-v1';
+export const PARSED_META_FILE = 'parsed/report-meta.json';
 export const battleKey = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
+export function parsedFightFile(name) {
+  return typeof name === 'string' && /^parsed\/fights\/[1-9]\d{0,3}\.jsonl$/.test(name);
+}
+export function parsedAnalysisFile(name) {
+  return name === 'battles/index.jsonl' || name === 'identities.json' || name === 'fight-outcome-events.jsonl' ||
+    /^battles\/[a-zA-Z0-9_-]{1,100}\/battle\.json$/.test(name) ||
+    name === PARSED_META_FILE || parsedFightFile(name);
+}
 export function analysisFile(name) {
   return SIDECARS.includes(name) || name === 'battles/index.jsonl' || /^battles\/[a-zA-Z0-9_-]{1,100}\/(battle\.json|statistics\.jsonl|snapshots\.jsonl)$/.test(name);
 }

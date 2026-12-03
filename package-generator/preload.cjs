@@ -1,2 +1,21 @@
-const {contextBridge,ipcRenderer}=require('electron');
-contextBridge.exposeInMainWorld('generator',{batch:files=>ipcRenderer.invoke('batch-upload',files),batchResult:fn=>ipcRenderer.on('batch-result',(_,r)=>fn(r)),tasks:()=>ipcRenderer.invoke('upload-tasks'),cancelTask:id=>ipcRenderer.invoke('cancel-task',id),login:(u,p)=>ipcRenderer.invoke('login',u,p),logout:()=>ipcRenderer.invoke('logout'),selectPackage:()=>ipcRenderer.invoke('select-package'),upload:p=>ipcRenderer.invoke('upload',p),stopUpload:()=>ipcRenderer.invoke('stop-upload'),uploadProgress:fn=>ipcRenderer.on('upload-progress',(_e,p)=>fn(p)),scan:()=>ipcRenderer.invoke('scan'),choose:k=>ipcRenderer.invoke('choose',k),generate:ids=>ipcRenderer.invoke('generate',ids),open:()=>ipcRenderer.invoke('open-output'),progress:fn=>ipcRenderer.on('progress',(_e,p)=>fn(p))});
+const { contextBridge, ipcRenderer } = require('electron');
+contextBridge.exposeInMainWorld('generator', {
+  batch: req => ipcRenderer.invoke('batch-upload', req),
+  batchResult: fn => ipcRenderer.on('batch-result', (_, r) => fn(r)),
+  tasks: () => ipcRenderer.invoke('upload-tasks'),
+  cancelTask: id => ipcRenderer.invoke('cancel-task', id),
+  login: (u, p) => ipcRenderer.invoke('login', u, p),
+  logout: () => ipcRenderer.invoke('logout'),
+  selectPackage: () => ipcRenderer.invoke('select-package'),
+  inspectSession: id => ipcRenderer.invoke('inspect-session', id),
+  inspectPackage: file => ipcRenderer.invoke('inspect-package', file),
+  settings: patch => ipcRenderer.invoke('settings', patch),
+  upload: p => ipcRenderer.invoke('upload', p),
+  stopUpload: () => ipcRenderer.invoke('stop-upload'),
+  uploadProgress: fn => ipcRenderer.on('upload-progress', (_e, p) => fn(p)),
+  scan: () => ipcRenderer.invoke('scan'),
+  choose: k => ipcRenderer.invoke('choose', k),
+  generate: req => ipcRenderer.invoke('generate', req),
+  open: () => ipcRenderer.invoke('open-output'),
+  progress: fn => ipcRenderer.on('progress', (_e, p) => fn(p)),
+});

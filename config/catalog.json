@@ -335,6 +335,15 @@
         "gameDataSha256": "string",
         "rows": "array"
       }
+    },
+    "config/activity-lead-ins.json": {
+      "domain": "analyzer-activity",
+      "schemaVersion": 1,
+      "required": {
+        "schemaVersion": "number",
+        "hitWindowMs": "number",
+        "rules": "array"
+      }
     }
   }
 }
