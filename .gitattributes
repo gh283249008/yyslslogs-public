@@ -1235,3 +1235,16 @@ tools/p2_state_reader.py -text
 "vendor/kagerou/dist/overlay.f9dbc1b6.js.map" -text
 "vendor/kagerou/dist/overlay.fdfe8508.css" -text
 "vendor/kagerou/dist/overlay.fe9e45b1.css" -text
+
+# Preserve manifest-backed 0.5.2 runtime bytes
+"config/decoder-profiles/a4b249786ca01450dacf0bd1f79caaa8245a761762563b81eb488f1125d9cb57.json" -text
+"config/schema-index-cn-20261204-r66597-10487.json" -text
+"Buff监控修复说明.txt" -text
+"LICENSE-Kagerou.txt" -text
+"THIRD-PARTY.txt" -text
+"上传器0.4.9更新说明.txt" -text
+"使用说明.txt" -text
+"修复说明.txt" -text
+"四时调息说明.txt" -text
+"新版数据适配说明.txt" -text
+"自动增量更新0.5.0说明.txt" -text
