@@ -1248,3 +1248,8 @@ tools/p2_state_reader.py -text
 "四时调息说明.txt" -text
 "新版数据适配说明.txt" -text
 "自动增量更新0.5.0说明.txt" -text
+
+# Preserve manifest-backed 0.5.3 runtime bytes
+"app/boss-hp-feed.cjs" -text
+"app/boss-hp-markers.cjs" -text
+"vendor/kagerou/dist/boss-hp.html" -text

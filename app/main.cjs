@@ -8,7 +8,9 @@ const {SnapshotFeed}=require('./snapshot-feed.cjs');
 const {AttributionFeed}=require('./attribution-feed.cjs');
 const {locations,selectLocation}=require('../modules/storage/capture-location.cjs');
 const {BuffMonitorFeed}=require('./buff-monitor-feed.cjs');
-const {overlayState,buffStateKey}=require('./overlay-state.cjs');
+const {BossHpFeed}=require('./boss-hp-feed.cjs');
+const bossHpMarkersStore=require('./boss-hp-markers.cjs');
+const {overlayState,buffStateKey,bossHpStateKey}=require('./overlay-state.cjs');
 const {ServiceLifecycle}=require('./service-lifecycle.cjs');
 const {runtimePaths,childEnv,checkRuntime}=require('../tools/p2-runtime.cjs');
 const {AutoUpdateController,registerProcessPid,unregisterProcessPid}=require('../modules/updater/auto-updater.cjs');
@@ -35,6 +37,7 @@ let latest=path.resolve(arg('--live-file')||path.join(dataRoot,'waiting/latest.j
 if(!arg('--live-file')){fs.mkdirSync(path.dirname(latest),{recursive:true});fs.writeFileSync(latest,JSON.stringify({schemaVersion:1,source:{mode:'live',sessionId:'waiting'},observedAt:null,publishedAt:new Date().toISOString(),actors:[],sequence:0,npcNo:null,timeCostSeconds:0,health:{status:'starting',session:'pending',gap:false,stale:true}}));}
 const monitor=require('./buff-selection.cjs');
 let selectedBuffs=monitor.readSelection(dataRoot);
+let bossHpMarkers=bossHpMarkersStore.readMarkers(dataRoot);
 const newMonitor=(file,subject=null)=>new BuffMonitorFeed(file,{definitions:monitor.definitions(selectedBuffs),subject});
 const labelsFile=arg('--labels-file'),actorLabels=labelsFile?JSON.parse(fs.readFileSync(path.resolve(labelsFile))):{};
 let attributionFeed=new AttributionFeed(latest),service=null,serviceState={message:'等待启动'},lastServiceSource=null;
@@ -43,19 +46,49 @@ let checkingRuntime=false,setupTimer=null;
 const diagnosticRoot=path.join(dataRoot,'diagnostics');
 const updater=new AutoUpdateController({role:'collector',dataRoot,customChannelFile:autoUpdateCheck?process.env.YYSLS_UPDATE_TEST_CHANNEL:null,allowHttpTest:autoUpdateCheck});
 if(!checks)registerProcessPid(updater.ctx.updatesRoot,'collector');
-let win,buffWin,tray,server,model=new CombatModel(),feed=new SnapshotFeed(latest),buffFeed=newMonitor(latest),mode=process.argv.includes('--replay')?'replay':'live',locked=false,buffLocked=false,lastText='',replayTimer,replayIndex=0,replayRows=[],lastView=null;
+let win,buffWin,bossHpWin,tray,server,model=new CombatModel(),feed=new SnapshotFeed(latest),buffFeed=newMonitor(latest),bossHpFeed=new BossHpFeed(latest),mode=process.argv.includes('--replay')?'replay':'live',locked=false,buffLocked=false,bossHpLocked=false,lastText='',replayTimer,replayIndex=0,replayRows=[],lastView=null;
+const BOSS_HP_WIN_HEIGHT=54,BOSS_HP_TRACK_PAD=16;
+function defaultBossHpBounds(){
+ const d=screen.getPrimaryDisplay().bounds;
+ const trackWidth=Math.max(300,Math.round(Math.min(d.width*0.357,d.height*0.635)));
+ const width=trackWidth+BOSS_HP_TRACK_PAD*2;
+ const x=d.x+Math.round((d.width-width)/2);
+ const y=d.y+Math.max(2,Math.round(d.height*0.0435)-31);
+ return {x,y,width,height:BOSS_HP_WIN_HEIGHT};
+}
+function clampBossHpBounds(raw){
+ const def=defaultBossHpBounds();
+ const width=Number.isFinite(raw?.width)?Math.max(240,Math.min(2400,Math.round(raw.width))):def.width;
+ const candidate={x:Number.isFinite(raw?.x)?Math.round(raw.x):def.x,y:Number.isFinite(raw?.y)?Math.round(raw.y):def.y,width,height:BOSS_HP_WIN_HEIGHT};
+ const d=screen.getDisplayMatching(candidate).bounds;
+ const clampedWidth=Math.max(240,Math.min(d.width,candidate.width));
+ const x=Math.max(d.x,Math.min(candidate.x,d.x+d.width-clampedWidth));
+ const y=Math.max(d.y,Math.min(candidate.y,d.y+d.height-BOSS_HP_WIN_HEIGHT));
+ return {x,y,width:clampedWidth,height:BOSS_HP_WIN_HEIGHT};
+}
 function mainWindowAlive(){return !app.isQuitting&&win&&!win.isDestroyed();}
 function showMainWindow(){if(mainWindowAlive()){if(win.isMinimized())win.restore();win.show();}}
 app.on('second-instance',()=>{if(mainWindowAlive()){showMainWindow();win.focus();}});
 function payload(){return {mode,locked,labelsFromScreenshot:mode==='replay'&&!!labelsFile,...overlayState(lastView),service:{message:serviceState.message,detail:serviceState.detail},data:lastView?toKagerou(lastView,mode==='replay'?actorLabels:{}):null};}
 function monitorHealth(){return serviceState.captureActive===false||['starting','error','stopped'].includes(serviceState.status)?{status:'invalid'}:lastView?.snapshot?.health;}
 function buffPayload(){return {...buffFeed.poll(monitorHealth(),lastView?.snapshot),configuredCount:selectedBuffs.length,locked:buffLocked};}
-let lastMainState=null,lastBuffState=null;
-function send(force=false){if(win&&!win.isDestroyed()&&(checks||win.isVisible())){const state=payload(),key=JSON.stringify(state);if(force||key!==lastMainState){win.webContents.send('state',state);lastMainState=key;}}if(buffWin&&!buffWin.isDestroyed()){const state=buffPayload();if(checks||buffWin.isVisible()){const key=buffStateKey(state);if(force||key!==lastBuffState){buffWin.webContents.send('buff-state',state);lastBuffState=key;}}}}
+function bossHpPayload(){return {...bossHpFeed.poll(monitorHealth(),lastView?.snapshot),markers:bossHpMarkers,locked:bossHpLocked};}
+let lastMainState=null,lastBuffState=null,lastBossHpState=null;
+function sendBossHp(force=false){
+ if(!bossHpWin||bossHpWin.isDestroyed())return;
+ const state=bossHpPayload();
+ if(checks||bossHpWin.isVisible()){
+  const key=bossHpStateKey(state);
+  if(force||key!==lastBossHpState){bossHpWin.webContents.send('boss-hp-state',state);lastBossHpState=key;}
+ }
+}
+function send(force=false){if(win&&!win.isDestroyed()&&(checks||win.isVisible())){const state=payload(),key=JSON.stringify(state);if(force||key!==lastMainState){win.webContents.send('state',state);lastMainState=key;}}if(buffWin&&!buffWin.isDestroyed()){const state=buffPayload();if(checks||buffWin.isVisible()){const key=buffStateKey(state);if(force||key!==lastBuffState){buffWin.webContents.send('buff-state',state);lastBuffState=key;}}}sendBossHp(force);}
 function toggleLock(){if(!mainWindowAlive())return;locked=!locked;win.setIgnoreMouseEvents(locked,{forward:false});send();}
 function toggleBuffLock(){buffLocked=!buffLocked;if(buffWin&&!buffWin.isDestroyed())buffWin.setIgnoreMouseEvents(buffLocked,{forward:false});send();}
 function toggleBuffWindow(){if(!buffWin||buffWin.isDestroyed())return;if(buffWin.isVisible())buffWin.hide();else buffWin.showInactive();updateTray();}
-function setSource(file){latest=file;model=new CombatModel();feed=new SnapshotFeed(latest);buffFeed=newMonitor(latest);attributionFeed=new AttributionFeed(latest);lastView=null;clearInterval(replayTimer);mode='live';send();}
+function toggleBossHpLock(){bossHpLocked=!bossHpLocked;if(bossHpWin&&!bossHpWin.isDestroyed())bossHpWin.setIgnoreMouseEvents(bossHpLocked,{forward:false});updateTray();}
+function toggleBossHpWindow(){if(!bossHpWin||bossHpWin.isDestroyed())return;if(bossHpWin.isVisible())bossHpWin.hide();else bossHpWin.showInactive();updateTray();}
+function setSource(file){latest=file;model=new CombatModel();feed=new SnapshotFeed(latest);buffFeed=newMonitor(latest);bossHpFeed=new BossHpFeed(latest);attributionFeed=new AttributionFeed(latest);lastView=null;lastBossHpState=null;clearInterval(replayTimer);mode='live';send();}
 function displayLocation(){try{return locations(dataRoot)[0];}catch{return '设置无效，请在 Buff 提示窗中重新选择';}}
 function historyMenu(){
  const entries=[];
@@ -106,6 +139,7 @@ function updateTray(){send();if(!tray)return;const up=updater.snapshot();const r
  ...(up.status==='ready'?[{label:`★ 新版本 v${up.targetVersion} 已就绪（点击重启更新）`,click:()=>void promptApplyUpdate()},{type:'separator'}]:[]),
  {label:'显示悬浮窗',click:showMainWindow},{label:'锁定 / 鼠标穿透 (Ctrl+Shift+F8)',click:toggleLock},
  {label:buffWin?.isVisible()?'隐藏 Buff 提示窗':'显示 Buff 提示窗',click:toggleBuffWindow},{label:'锁定 Buff 提示窗 / 鼠标穿透',type:'checkbox',checked:buffLocked,click:toggleBuffLock},
+ {label:bossHpWin?.isVisible()?'隐藏 Boss 血条悬浮窗':'显示 Boss 血条悬浮窗',click:toggleBossHpWindow},{label:'锁定 Boss 血条 / 鼠标穿透',type:'checkbox',checked:bossHpLocked,click:toggleBossHpLock},
  {label:'实时采集',click:()=>{lastServiceSource=null;if(serviceState.latestPath)setSource(serviceState.latestPath);else setSource(path.join(dataRoot,'waiting/latest.json'));}},
  {label:'本地战斗记录',submenu:historyMenu()},{label:'打开记录文件夹',click:async()=>{try{const error=await shell.openPath(locations(dataRoot)[0]);if(error)throw Error(error);}catch(error){dialog.showErrorBox('记录目录不可用',error.message);}}},
  {label:'状态与版本',click:()=>dialog.showMessageBox(win,{type:'info',title:'燕云 Logs',message:serviceState.message,detail:'版本 '+app.getVersion()+(up.status==='ready'?`（新版本 v${up.targetVersion} 已下载就绪）`:'')+'\n'+(serviceState.detail||'')+'\n记录目录：'+displayLocation()+'\nrDPS 为简化估算。未知个人增益和未支持条件不会冒充完整归因。'})},
@@ -131,7 +165,7 @@ function switchMode(next){
     },checks?15:sampleFile?40:1000);
   } else send();
 }
-function action(a){if(a==='lock')toggleLock();else if(a==='toggle-buff-lock')toggleBuffLock();else if(a==='toggle-buff-window')toggleBuffWindow();else if(a==='hide')win.hide();else if(a==='quit')app.quit();else if(['live','replay'].includes(a))switchMode(a);}
+function action(a){if(a==='lock')toggleLock();else if(a==='toggle-buff-lock')toggleBuffLock();else if(a==='toggle-buff-window')toggleBuffWindow();else if(a==='toggle-boss-hp-lock')toggleBossHpLock();else if(a==='toggle-boss-hp-window')toggleBossHpWindow();else if(a==='hide')win.hide();else if(a==='quit')app.quit();else if(['live','replay'].includes(a))switchMode(a);}
 function serviceDiagnostics(event){
  try{
   fs.mkdirSync(diagnosticRoot,{recursive:true});
@@ -214,6 +248,8 @@ app.whenReady().then(async()=>{
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(checks?0:17862,'127.0.0.1',resolve);});const origin=`http://127.0.0.1:${server.address().port}`;
   const prefs=path.join(dataRoot,'window.json');let bounds={width:730,height:380,x:80,y:100};try{bounds={...bounds,...JSON.parse(fs.readFileSync(fs.existsSync(prefs)?prefs:path.join(app.getPath('userData'),'window.json')))};}catch{}
   const buffPrefs=path.join(dataRoot,'buff-window.json');let buffBounds={width:250,height:104,x:830,y:100};try{buffBounds={...buffBounds,...JSON.parse(fs.readFileSync(buffPrefs))};}catch{}
+  const bossHpPrefs=path.join(dataRoot,'boss-hp-window.json');let bossHpBounds=defaultBossHpBounds();try{bossHpBounds=clampBossHpBounds(JSON.parse(fs.readFileSync(bossHpPrefs,'utf8')));}catch{}
+  const saveBossHpBounds=()=>{if(checks||!bossHpWin||bossHpWin.isDestroyed())return;try{fs.mkdirSync(path.dirname(bossHpPrefs),{recursive:true});fs.writeFileSync(bossHpPrefs+'.tmp',JSON.stringify(bossHpWin.getBounds()));fs.renameSync(bossHpPrefs+'.tmp',bossHpPrefs);}catch{}};
   win=new BrowserWindow({...bounds,minWidth:460,minHeight:180,frame:false,transparent:true,alwaysOnTop:true,show:!checks,icon:path.join(__dirname,'assets/logo.png'),backgroundColor:'#00000000',title:'燕云 Logs · Kagerou',
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:!checks,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   win.setAlwaysOnTop(true,'screen-saver');
@@ -223,6 +259,10 @@ app.whenReady().then(async()=>{
   buffWin.on('show',()=>send(true));
   buffWin.on('close',event=>{if(!app.isQuitting){event.preventDefault();buffWin.hide();}});
   buffWin.on('move',()=>{try{fs.mkdirSync(path.dirname(buffPrefs),{recursive:true});fs.writeFileSync(buffPrefs,JSON.stringify(buffWin.getBounds()));}catch{}});
+  bossHpWin=new BrowserWindow({...bossHpBounds,minWidth:240,maxWidth:2400,minHeight:BOSS_HP_WIN_HEIGHT,maxHeight:BOSS_HP_WIN_HEIGHT,frame:false,transparent:true,resizable:false,hasShadow:false,alwaysOnTop:true,show:false,skipTaskbar:true,focusable:true,icon:path.join(__dirname,'assets/logo.png'),backgroundColor:'#00000000',title:'燕云 Logs · Boss 血条',webPreferences:{preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:!checks,contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  bossHpWin.setAlwaysOnTop(true,'screen-saver');
+  bossHpWin.on('show',()=>sendBossHp(true));
+  bossHpWin.on('close',event=>{if(!app.isQuitting){event.preventDefault();bossHpWin.hide();}});
   win.webContents.setWindowOpenHandler(({url})=>url.startsWith(origin+'/kagerou/config/')?{action:'allow',overrideBrowserWindowOptions:{width:900,height:700,webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true}}}:{action:'deny'});
   win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith(origin+'/kagerou/'))e.preventDefault();});
   win.on('close',()=>{if(checks)return;try{fs.mkdirSync(path.dirname(prefs),{recursive:true});fs.writeFileSync(prefs,JSON.stringify(win.getBounds()));}catch{}});
@@ -256,7 +296,96 @@ app.whenReady().then(async()=>{
     return result.canceled?locations(dataRoot)[0]:selectLocation(dataRoot,result.filePaths[0]);
   });
   ipcMain.on('buff-ready',e=>{if(e.sender===buffWin.webContents)send(true);});
-  ipcMain.on('command',(e,a)=>{if(mainWindowAlive()&&(e.sender===win.webContents||(!buffWin.isDestroyed()&&e.sender===buffWin.webContents)))action(a);});
+  ipcMain.on('boss-hp-ready',e=>{if(bossHpWin&&!bossHpWin.isDestroyed()&&e.sender===bossHpWin.webContents)sendBossHp(true);});
+  ipcMain.handle('boss-hp-markers',(event,next)=>{
+    if(!bossHpWin||bossHpWin.isDestroyed()||event.sender!==bossHpWin.webContents)throw Error('无效窗口');
+    if(next!==undefined){
+      bossHpMarkers=bossHpMarkersStore.saveMarkers(dataRoot,next);
+      sendBossHp(true);
+    }
+    return bossHpMarkers;
+  });
+  let bossHpDragOrigin=null;
+  ipcMain.on('boss-hp-move-resize',(event,patch)=>{
+    if(bossHpLocked||!bossHpWin||bossHpWin.isDestroyed()||event.sender!==bossHpWin.webContents||!patch||typeof patch!=='object')return;
+    if(patch.phase==='start'){bossHpDragOrigin=bossHpWin.getBounds();return;}
+    if(patch.phase==='commit'){bossHpDragOrigin=null;saveBossHpBounds();return;}
+    const base=bossHpDragOrigin||bossHpWin.getBounds();
+    const dx=Number.isFinite(patch.totalDx)?Math.round(patch.totalDx):0;
+    const dy=Number.isFinite(patch.totalDy)?Math.round(patch.totalDy):0;
+    if(patch.phase==='move'){
+      bossHpWin.setBounds(clampBossHpBounds({x:base.x+dx,y:base.y+dy,width:base.width}));
+    }else if(patch.phase==='resize'){
+      if(patch.side==='left'){
+        const nextWidth=Math.max(240,Math.min(2400,base.width-dx));
+        const appliedDx=base.width-nextWidth;
+        bossHpWin.setBounds(clampBossHpBounds({x:base.x+appliedDx,y:base.y,width:nextWidth}));
+      }else if(patch.side==='right'){
+        const nextWidth=Math.max(240,Math.min(2400,base.width+dx));
+        bossHpWin.setBounds(clampBossHpBounds({x:base.x,y:base.y,width:nextWidth}));
+      }
+    }
+  });
+  function applyBossHpAction(act){
+    if(!act||typeof act!=='object')throw Error('无效操作');
+    if(act.type==='add-marker'){
+      bossHpMarkers=bossHpMarkersStore.saveMarkers(dataRoot,bossHpMarkersStore.addMarker(bossHpMarkers,act.percent));
+      sendBossHp(true);
+      return {markers:bossHpMarkers};
+    }
+    if(act.type==='remove-marker'){
+      bossHpMarkers=bossHpMarkersStore.saveMarkers(dataRoot,bossHpMarkersStore.removeMarker(bossHpMarkers,act.id));
+      sendBossHp(true);
+      return {markers:bossHpMarkers};
+    }
+    if(act.type==='clear-markers'){
+      bossHpMarkers=bossHpMarkersStore.saveMarkers(dataRoot,[]);
+      sendBossHp(true);
+      return {markers:bossHpMarkers};
+    }
+    if(act.type==='reset-bounds'){
+      try{fs.rmSync(bossHpPrefs,{force:true});}catch{}
+      if(bossHpWin&&!bossHpWin.isDestroyed())bossHpWin.setBounds(defaultBossHpBounds());
+      return {bounds:bossHpWin?.getBounds()||null};
+    }
+    if(act.type==='toggle-lock'){
+      toggleBossHpLock();
+      return {locked:bossHpLocked};
+    }
+    if(act.type==='hide'){
+      if(bossHpWin&&!bossHpWin.isDestroyed()){bossHpWin.hide();updateTray();}
+      return {visible:false};
+    }
+    throw Error('未知 Boss 血条操作');
+  }
+  function buildBossHpMenuTemplate(info){
+    const pct=bossHpMarkersStore.roundPercent(Number.isFinite(info?.percent)?info.percent:50);
+    const targetMarker=info?.markerId?bossHpMarkers.find(m=>m.id===info.markerId):null;
+    const presets=[90,80,75,70,65,60,50,40,30,25,20,15,10,5];
+    return [
+      {label:`在此处添加压机制标记 (${pct.toFixed(1)}%)`,enabled:bossHpMarkers.length<bossHpMarkersStore.MAX_MARKERS,click:()=>applyBossHpAction({type:'add-marker',percent:pct})},
+      ...(targetMarker?[{label:`删除该标记 (${targetMarker.percent.toFixed(1)}%)`,click:()=>applyBossHpAction({type:'remove-marker',id:targetMarker.id})}]:[]),
+      {label:'快速添加指定百分比标记',enabled:bossHpMarkers.length<bossHpMarkersStore.MAX_MARKERS,submenu:presets.map(p=>({label:`${p}% 血量线`,click:()=>applyBossHpAction({type:'add-marker',percent:p})}))},
+      {label:`清空全部标记 (${bossHpMarkers.length})`,enabled:bossHpMarkers.length>0,click:()=>applyBossHpAction({type:'clear-markers'})},
+      {type:'separator'},
+      {label:'锁定 Boss 血条 / 鼠标穿透（可在托盘解锁）',click:()=>applyBossHpAction({type:'toggle-lock'})},
+      {label:'重置为默认血条位置与宽度',click:()=>applyBossHpAction({type:'reset-bounds'})},
+      {label:'隐藏 Boss 血条悬浮窗',click:()=>applyBossHpAction({type:'hide'})},
+    ];
+  }
+  ipcMain.handle('boss-hp-action',async(event,act)=>{
+    if(!bossHpWin||bossHpWin.isDestroyed()||event.sender!==bossHpWin.webContents)throw Error('无效窗口');
+    if(act?.type==='inspect-menu')return buildBossHpMenuTemplate(act.info).map(item=>item.type==='separator'?{type:'separator'}:{label:item.label,enabled:item.enabled!==false,submenuCount:item.submenu?.length||0});
+    if(checks&&act?.type==='capture-screenshot'){const img=await bossHpWin.webContents.capturePage();return {pngBase64:img.toPNG().toString('base64')};}
+    return applyBossHpAction(act);
+  });
+  ipcMain.handle('boss-hp-context-menu',(event,info)=>{
+    if(bossHpLocked||!bossHpWin||bossHpWin.isDestroyed()||event.sender!==bossHpWin.webContents)return {shown:false};
+    const menu=Menu.buildFromTemplate(buildBossHpMenuTemplate(info));
+    if(!checks)menu.popup({window:bossHpWin});
+    return {shown:!checks};
+  });
+  ipcMain.on('command',(e,a)=>{if(mainWindowAlive()&&(e.sender===win.webContents||(!buffWin.isDestroyed()&&e.sender===buffWin.webContents)||(!bossHpWin?.isDestroyed()&&e.sender===bossHpWin?.webContents)))action(a);});
   const pixels=Buffer.alloc(16*16*4);for(let p=0;p<pixels.length;p+=4){pixels[p]=0xda;pixels[p+1]=0xc6;pixels[p+2]=0x26;pixels[p+3]=255;}
   const icon=fs.existsSync(path.join(__dirname,'assets/logo.png'))?nativeImage.createFromPath(path.join(__dirname,'assets/logo.png')).resize({width:32,height:32}):nativeImage.createFromBitmap(pixels,{width:16,height:16});
   tray=new Tray(icon.isEmpty()?nativeImage.createEmpty():icon);tray.setToolTip('燕云 Logs · Ctrl+Shift+F8锁定 · Ctrl+Shift+F9显示');
@@ -264,7 +393,10 @@ app.whenReady().then(async()=>{
   tray.on('double-click',showMainWindow);
   const shortcuts={'CommandOrControl+Shift+F8':toggleLock,'CommandOrControl+Shift+F9':()=>{if(mainWindowAlive()){if(win.isVisible())win.hide();else showMainWindow();}},'CommandOrControl+Shift+F10':()=>app.quit()};
   const shortcutResults=checks?{verification:'not registered'}:Object.fromEntries(Object.entries(shortcuts).map(([k,v])=>[k,globalShortcut.register(k,v)]));
-  await Promise.all([win.loadURL(origin+'/kagerou/overlay/'),buffWin.loadURL(origin+'/kagerou/buff-monitor.html')]);switchMode(mode);
+  await Promise.all([win.loadURL(origin+'/kagerou/overlay/'),buffWin.loadURL(origin+'/kagerou/buff-monitor.html'),bossHpWin.loadURL(origin+'/kagerou/boss-hp.html')]);
+  if(!checks)bossHpWin.showInactive();
+  updateTray();
+  switchMode(mode);
   if(startupCheck||(!checks&&!autoUpdateCheck&&!arg('--live-file'))){
    await prepareCapture(!startupCheck);
   }
@@ -282,6 +414,11 @@ app.whenReady().then(async()=>{
    }
    return;
   }
+  const bossHpTimer=setInterval(()=>{
+    if(mode==='live'&&bossHpWin&&!bossHpWin.isDestroyed()&&(checks||bossHpWin.isVisible())){
+      try{sendBossHp(false);}catch{}
+    }
+  },100);
   const poll=setInterval(()=>{
     if(service){
       try{
@@ -307,13 +444,13 @@ app.whenReady().then(async()=>{
     clearInterval(setupTimer);
     if(service&&service.exitCode===null&&!stopping){event.preventDefault();stopping=true;fs.writeFileSync(path.join(dataRoot,'stop'),'');const timer=setTimeout(()=>app.quit(),5000);service.once('exit',()=>{clearTimeout(timer);app.quit();});return;}
     if(!checks)unregisterProcessPid(updater.ctx.updatesRoot,'collector');
-    clearInterval(poll);clearInterval(replayTimer);server.close();globalShortcut.unregisterAll();
+    clearInterval(poll);clearInterval(bossHpTimer);clearInterval(replayTimer);server.close();globalShortcut.unregisterAll();
   });
   if(process.argv.includes('--diagnostics')){
     let busy=false;
     const diagnosticTimer=setInterval(async()=>{if(busy||win.isDestroyed())return;busy=true;try{
       const ui=await win.webContents.executeJavaScript('({text:document.body.innerText,rows:document.querySelectorAll("#table > li").length,errors:window.__yyslsErrors||[]})');
-      const record={at:new Date().toISOString(),version:app.getVersion(),gpuFeatures:app.getGPUFeatureStatus(),pid:process.pid,mainPid:process.pid,servicePid:service?.pid??null,serviceLaunchId:serviceLifecycle.snapshot()?.launchId??null,service:serviceState,mode,latest,visible:win.isVisible(),alwaysOnTop:win.isAlwaysOnTop(),locked,buffWindow:{visible:buffWin?.isVisible()??false,alwaysOnTop:buffWin?.isAlwaysOnTop()??false,locked:buffLocked,bounds:buffWin?.getBounds()??null},...ui};
+      const record={at:new Date().toISOString(),version:app.getVersion(),gpuFeatures:app.getGPUFeatureStatus(),pid:process.pid,mainPid:process.pid,servicePid:service?.pid??null,serviceLaunchId:serviceLifecycle.snapshot()?.launchId??null,service:serviceState,mode,latest,visible:win.isVisible(),alwaysOnTop:win.isAlwaysOnTop(),locked,buffWindow:{visible:buffWin?.isVisible()??false,alwaysOnTop:buffWin?.isAlwaysOnTop()??false,locked:buffLocked,bounds:buffWin?.getBounds()??null},bossHpWindow:{visible:bossHpWin?.isVisible()??false,alwaysOnTop:bossHpWin?.isAlwaysOnTop()??false,locked:bossHpLocked,bounds:bossHpWin?.getBounds()??null},...ui};
       const file=path.join(diagnosticRoot,'runtime-health.json');fs.writeFileSync(file+'.tmp',JSON.stringify(record,null,2));fs.renameSync(file+'.tmp',file);
       fs.appendFileSync(path.join(path.dirname(latest),'overlay-observations.jsonl'),JSON.stringify(record)+'\n');
     }catch(e){console.error('Overlay diagnostics:',e.message);}finally{busy=false;}},2000);
@@ -328,18 +465,18 @@ app.whenReady().then(async()=>{
       report.environment=JSON.parse(fs.readFileSync(path.join(diagnosticRoot,'environment.json')));
       const deadline=Date.now()+17000;
       while(service&&serviceLifecycle.snapshot()?.handshakeAt===null&&Date.now()<deadline)await wait(100);
-      clearInterval(poll);clearInterval(setupTimer);setupTimer=null;
+      clearInterval(poll);clearInterval(bossHpTimer);clearInterval(setupTimer);setupTimer=null;
       send();await wait(300);
       const lifecycle=serviceLifecycle.snapshot();
       report.lifecycle=lifecycle;report.service={...serviceState};
       report.ui=await win.webContents.executeJavaScript('({title:document.querySelector("#history-time")?.textContent,detail:document.querySelector("nav")?.title,debugPanelHidden:getComputedStyle(document.querySelector("#yysls-panel")).display==="none",errors:window.__yyslsErrors||[]})');
-      report.windowHidden=!win.isVisible();
+      report.windowHidden=!win.isVisible()&&!bossHpWin.isVisible();
       report.identityMatched=!!lifecycle&&lifecycle.handshakeAt!==null&&report.service.pid===lifecycle.pid&&report.service.launchId===lifecycle.launchId;
       report.statusRendered=report.ui.title===report.service.message;
       report.passed=report.environment.ok&&report.identityMatched&&report.statusRendered&&report.windowHidden&&report.ui.debugPanelHidden&&report.ui.errors.length===0;
     }catch(e){report.error=e.stack;report.passed=false;}
     finally{
-      clearInterval(poll);clearInterval(setupTimer);
+      clearInterval(poll);clearInterval(bossHpTimer);clearInterval(setupTimer);
       const child=service,identity=serviceLifecycle.snapshot();
       report.shutdown={requestedAt:new Date().toISOString(),servicePid:child?.pid??identity?.pid??null,launchId:identity?.launchId??null,stopped:!child};
       if(child){
@@ -365,7 +502,8 @@ app.whenReady().then(async()=>{
     setTimeout(async()=>{try{const state=await win.webContents.executeJavaScript('({schoolColors:[...document.querySelectorAll("#table > li")].map(x=>({name:x.querySelector(".flex-column-i-name").textContent,nameColor:x.querySelector(".flex-column-i-name").style.color,gaugeColor:x.querySelector(".gauge").style.backgroundColor})),hiddenTransferColumns:!document.querySelector("#header .flex-column-yysls-given,#header .flex-column-yysls-taken"),text:document.body.innerText,debugPanelHidden:getComputedStyle(document.querySelector("#yysls-panel")).display==="none",rows:document.querySelectorAll("#table > li").length,errors:window.__yyslsErrors||[],footerValue:document.querySelector("#rdps").textContent,footerLabel:document.querySelector(".footer-rdps > small").textContent})');
       const pic=await win.webContents.capturePage();fs.writeFileSync(path.join(diagnosticRoot,`${liveCheck?'live-path':'replay'}.png`),pic.toPNG());
       const buffState=await buffWin.webContents.executeJavaScript('({text:document.body.innerText,empty:document.querySelector("#empty").style.display!=="none",errors:window.__yyslsErrors||[]})');
-      clearInterval(poll);
+      const bossHpDiag=await bossHpWin.webContents.executeJavaScript('({text:document.body.innerText,errors:window.__yyslsErrors||[]})');
+      clearInterval(poll);clearInterval(bossHpTimer);
       const monitorPreview=await buffWin.webContents.executeJavaScript(`(()=>{state={locked:false,buffs:[{style:'shuogu',name:'烁鼓',variant:'+12% 攻击',remainingSeconds:8,durationSeconds:12},{style:'lin',name:'增伤·霖',variant:'+24% 增伤',remainingSeconds:12,durationSeconds:24},{style:'bengjie',name:'崩解',variant:'5 层',remainingSeconds:4.5,durationSeconds:5},{style:'xueji',name:'血祭',phase:'active',variant:'+25% 独立增伤',remainingSeconds:10,durationSeconds:18}]};receivedAt=Date.now();render();const n=[...document.querySelectorAll('.buff')].find(el=>el.querySelector('.name')?.textContent==='血祭');return {synthetic:true,text:n.innerText,visible:getComputedStyle(n).display!=='none',fits:n.getBoundingClientRect().right<=innerWidth};})()`);
       fs.writeFileSync(path.join(diagnosticRoot,'buff-preview.json'),JSON.stringify(monitorPreview,null,2));
       if(!monitorPreview.visible||!monitorPreview.fits||!monitorPreview.text.includes('+25% 独立增伤'))process.exitCode=1;
@@ -377,7 +515,7 @@ app.whenReady().then(async()=>{
       const emptyMonitor=await buffWin.webContents.executeJavaScript(`(()=>{state.buffs=[];render();const hidden=getComputedStyle(document.getElementById('empty')).visibility==='hidden';state.locked=false;render();return {lockedEmptyHidden:hidden,unlockedEmptyVisible:getComputedStyle(document.getElementById('empty')).visibility==='visible',unlockedBackground:getComputedStyle(document.getElementById('panel')).backgroundColor};})()`);
       const monitorLockPassed=lockedMonitor.background==='rgba(0, 0, 0, 0)'&&lockedMonitor.border==='rgba(0, 0, 0, 0)'&&lockedMonitor.shadow==='none'&&lockedMonitor.buffsVisible===4&&emptyMonitor.lockedEmptyHidden&&emptyMonitor.unlockedEmptyVisible&&emptyMonitor.unlockedBackground!=='rgba(0, 0, 0, 0)';
       fs.writeFileSync(path.join(diagnosticRoot,'buff-monitor-lock.json'),JSON.stringify({passed:monitorLockPassed,syntheticUiOnly:true,lockedMonitor,emptyMonitor},null,2));
-      if(!monitorLockPassed)process.exitCode=1;
+      if(!monitorLockPassed||bossHpDiag.errors.length)process.exitCode=1;
       const mechanicFixture=structuredClone(toKagerou(lastView));
       mechanicFixture.Encounter.title='界面测试（合成数据）';
       const mechanicActor=Object.values(mechanicFixture.Combatant)[0];mechanicActor.encdps=mechanicActor.damage/mechanicFixture.Encounter.DURATION;
@@ -405,7 +543,7 @@ app.whenReady().then(async()=>{
       await win.webContents.executeJavaScript('document.querySelectorAll(".tabs span")[0].click()');
       await win.webContents.executeJavaScript('document.querySelector("[data-host=lock]").click()');await new Promise(r=>setTimeout(r,100));const lockCommandVerified=locked;
       await win.webContents.executeJavaScript('document.querySelector("[data-host=lock]").click()');await new Promise(r=>setTimeout(r,100));
-      fs.writeFileSync(path.join(diagnosticRoot,`${liveCheck?'live-path-verification':'ui-verification'}.json`),JSON.stringify({version:app.getVersion(),gpuFeatures:app.getGPUFeatureStatus(),...state,buffState,qiState,qiNumeric:{syntheticUiOnly:true,...qiNumeric},lockCommandVerified,model:lastView},null,2));
+      fs.writeFileSync(path.join(diagnosticRoot,`${liveCheck?'live-path-verification':'ui-verification'}.json`),JSON.stringify({version:app.getVersion(),gpuFeatures:app.getGPUFeatureStatus(),...state,buffState,bossHpDiag,qiState,qiNumeric:{syntheticUiOnly:true,...qiNumeric},lockCommandVerified,model:lastView},null,2));
       const expected=lastView?.encounter?.actors||[];
       if(!/^[\d,.]+$/.test(state.footerValue)||!state.debugPanelHidden||(lastView?.snapshot?.source?.mode==='replay'&&!state.text.includes('回放')))process.exitCode=1;
       if(!state.hiddenTransferColumns||state.schoolColors.some(x=>x.nameColor!=='rgb(255, 255, 255)'||!x.gaugeColor))process.exitCode=1;

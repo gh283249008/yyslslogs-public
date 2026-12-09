@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boss 血条</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+}
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-app-region: no-drag;
+}
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+#root {
+  position: relative;
+  width: 100%;
+  height: 54px;
+  padding: 0 16px;
+}
+body.locked.inactive #root {
+  visibility: hidden;
+  pointer-events: none;
+}
+#top-zone {
+  position: relative;
+  width: 100%;
+  height: 22px;
+}
+#helper {
+  position: absolute;
+  left: 50%;
+  top: 1px;
+  transform: translateX(-50%);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  padding: 0 7px;
+  border-radius: 4px;
+  color: #ffe59e;
+  background: rgba(14, 16, 22, 0.9);
+  border: 1px solid rgba(255, 209, 102, 0.45);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  z-index: 40;
+}
+#helper[hidden] {
+  display: none;
+}
+#track {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  border-radius: 2px;
+  background: rgba(12, 14, 20, 0.78);
+  border: 1px solid rgba(235, 226, 212, 0.44);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.65);
+  cursor: move;
+}
+body.locked #track {
+  cursor: default;
+}
+body.inactive:not(.locked) #track {
+  background: rgba(14, 17, 25, 0.72);
+  border: 1px dashed rgba(232, 189, 105, 0.62);
+}
+#fill-clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 1px;
+  pointer-events: none;
+}
+#fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(180deg, #dc5650 0%, #b93532 56%, #8f2220 100%);
+  box-shadow: inset -1px 0 0 rgba(255, 232, 224, 0.88);
+}
+body.inactive #fill {
+  width: 0% !important;
+}
+#ticks {
+  position: absolute;
+  inset: -2px 0;
+  pointer-events: none;
+  z-index: 10;
+}
+.tick-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #ffd166;
+  box-shadow: 0 0 3px #000, 0 0 1px #000;
+}
+.tick-line.approaching {
+  background: #ff9f43;
+  box-shadow: 0 0 5px rgba(255, 159, 67, 0.85), 0 0 2px #000;
+}
+.tick-line.passed {
+  background: rgba(180, 202, 218, 0.5);
+}
+#label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+  color: #ffffff;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 7px #000;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 15;
+}
+body.inactive:not(.locked) #label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #e6d5b8;
+}
+.hp-sep {
+  opacity: 0.72;
+  font-weight: 600;
+}
+.hp-pct {
+  color: #ffe8b3;
+}
+#markers {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  top: 0;
+  height: 42px;
+  pointer-events: none;
+  z-index: 20;
+}
+.marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+body.locked .marker {
+  pointer-events: none;
+  cursor: default;
+}
+.marker-badge {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(24, 20, 12, 0.92);
+  border: 1px solid #ffd166;
+  color: #ffd166;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.78);
+}
+.marker-badge::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  transform: translateX(-50%);
+  border-left: 3.5px solid transparent;
+  border-right: 3.5px solid transparent;
+  border-top: 4px solid #ffd166;
+}
+.marker-line {
+  position: absolute;
+  top: 20px;
+  height: 22px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #ffd166;
+  box-shadow: 0 0 3px #000, 0 0 1px #000;
+}
+.marker.approaching .marker-badge {
+  border-color: #ff9f43;
+  color: #fff2d6;
+  background: rgba(112, 42, 12, 0.94);
+  box-shadow: 0 0 8px rgba(255, 159, 67, 0.72), 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+.marker.approaching .marker-badge::after {
+  border-top-color: #ff9f43;
+}
+.marker.approaching .marker-line {
+  background: #ff9f43;
+  box-shadow: 0 0 5px rgba(255, 159, 67, 0.85), 0 0 2px #000;
+}
+.marker.passed .marker-badge {
+  border-color: rgba(164, 186, 204, 0.55);
+  color: rgba(200, 216, 228, 0.75);
+  background: rgba(18, 24, 32, 0.76);
+}
+.marker.passed .marker-badge::after {
+  border-top-color: rgba(164, 186, 204, 0.55);
+}
+.marker.passed .marker-line {
+  background: rgba(180, 202, 218, 0.5);
+}
+.marker.dragging {
+  z-index: 35;
+}
+.marker.dragging .marker-badge {
+  border-color: #fff0a8;
+  color: #1c1608;
+  background: #ffd166;
+}
+.marker.dragging .marker-badge::after {
+  border-top-color: #ffd166;
+}
+.resize-grip {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  width: 8px;
+  cursor: ew-resize;
+  z-index: 25;
+}
+.resize-grip.left {
+  left: -4px;
+  border-left: 2px solid rgba(232, 189, 105, 0.85);
+}
+.resize-grip.right {
+  right: -4px;
+  border-right: 2px solid rgba(232, 189, 105, 0.85);
+}
+body.locked .resize-grip {
+  display: none;
+}
+</style>
+</head>
+<body class="inactive">
+<div id="root">
+  <div id="top-zone">
+    <div id="helper" hidden></div>
+  </div>
+  <div id="track">
+    <div id="fill-clip"><div id="fill"></div></div>
+    <div id="ticks"></div>
+    <div id="label">Boss 血条悬浮窗 · 右键添加压机制标记 · 拖动对齐游戏血条</div>
+    <div class="resize-grip left" data-resize="left" title="左右拖动调整血条宽度"></div>
+    <div class="resize-grip right" data-resize="right" title="左右拖动调整血条宽度"></div>
+  </div>
+  <div id="markers"></div>
+</div>
+<script>
+'use strict';
+window.__yyslsErrors = [];
+window.addEventListener('error', e => window.__yyslsErrors.push(String(e.message || e.error || 'error')));
+window.addEventListener('unhandledrejection', e => window.__yyslsErrors.push(String(e.reason?.message || e.reason || 'rejection')));
+
+const trackEl = document.getElementById('track');
+const fillEl = document.getElementById('fill');
+const ticksEl = document.getElementById('ticks');
+const labelEl = document.getElementById('label');
+const markersEl = document.getElementById('markers');
+const helperEl = document.getElementById('helper');
+
+let state = {
+  active: false,
+  locked: false,
+  status: 'waiting-boss',
+  bossName: null,
+  hp: null,
+  hpMax: null,
+  percent: null,
+  markers: [],
+};
+
+let draggingMarkerId = null;
+let hoverMarkerId = null;
+let draftMarkers = null;
+const markerNodes = new Map();
+const tickNodes = new Map();
+
+function clamp(v, min, max) {
+  return Math.min(max, Math.max(min, v));
+}
+
+function round01(v) {
+  return Math.round(clamp(v, 0.1, 99.9) * 10) / 10;
+}
+
+function fmtHp(v) {
+  if (!(v > 0)) return '0';
+  if (v < 1) return '1';
+  return Math.round(v).toLocaleString('en-US');
+}
+
+function fmtPct(v) {
+  if (!(v > 0)) return '0.00';
+  if (v < 0.01) return '0.01';
+  if (v >= 100) return '100.00';
+  return v.toFixed(2);
+}
+
+function setText(el, next) {
+  const s = String(next ?? '');
+  if (el.textContent !== s) el.textContent = s;
+}
+
+function currentMarkers() {
+  return draftMarkers || state.markers || [];
+}
+
+function percentFromClientX(clientX, snapInt = false) {
+  const rect = trackEl.getBoundingClientRect();
+  if (!(rect.width > 0)) return 50;
+  const raw = ((clientX - rect.left) / rect.width) * 100;
+  return snapInt ? clamp(Math.round(raw), 1, 99) : round01(raw);
+}
+
+function formatMarkerHelper(marker) {
+  if (!marker) return '';
+  const pctStr = marker.percent.toFixed(1) + '%';
+  if (state.active && state.hpMax > 0 && typeof state.hp === 'number') {
+    const targetHp = state.hpMax * (marker.percent / 100);
+    const diff = state.hp - targetHp;
+    if (diff > 0) {
+      return `压机制线 ${pctStr}（${fmtHp(targetHp)}）· 距此线还差 ${fmtHp(diff)}`;
+    }
+    return `压机制线 ${pctStr}（${fmtHp(targetHp)}）· 已压过此线`;
+  }
+  return `压机制标记 ${pctStr} · 左右拖动调整 · 右键可删除`;
+}
+
+function renderHelper() {
+  if (state.locked) {
+    if (!helperEl.hidden) helperEl.hidden = true;
+    return;
+  }
+  const activeId = draggingMarkerId || hoverMarkerId;
+  const list = currentMarkers();
+  const target = activeId ? list.find(m => m.id === activeId) : null;
+  if (!target) {
+    if (!helperEl.hidden) helperEl.hidden = true;
+    return;
+  }
+  setText(helperEl, formatMarkerHelper(target));
+  if (helperEl.hidden) helperEl.hidden = false;
+}
+
+function render() {
+  const isActive = Boolean(state.active && state.hpMax > 0 && typeof state.hp === 'number');
+  const isLocked = Boolean(state.locked);
+  document.body.classList.toggle('locked', isLocked);
+  document.body.classList.toggle('inactive', !isActive);
+
+  if (isActive) {
+    const pct = clamp(Number(state.percent) || 0, 0, 100);
+    const widthCss = Number(pct.toFixed(3)) + '%';
+    if (fillEl.style.width !== widthCss) fillEl.style.width = widthCss;
+    const prefix = state.bossName ? state.bossName + '  ' : '';
+    const hpStr = `${fmtHp(state.hp)} / ${fmtHp(state.hpMax)}`;
+    const pctStr = `${fmtPct(pct)}%`;
+    const nextHtml = `${prefix ? `<span class="hp-boss"></span>` : ''}<span class="hp-nums"></span><span class="hp-sep">·</span><span class="hp-pct"></span>`;
+    if (labelEl.dataset.mode !== (prefix ? 'named' : 'plain')) {
+      labelEl.dataset.mode = prefix ? 'named' : 'plain';
+      labelEl.innerHTML = nextHtml;
+    }
+    if (prefix) setText(labelEl.querySelector('.hp-boss'), state.bossName);
+    setText(labelEl.querySelector('.hp-nums'), hpStr);
+    setText(labelEl.querySelector('.hp-pct'), pctStr);
+  } else {
+    if (labelEl.dataset.mode !== 'idle') {
+      labelEl.dataset.mode = 'idle';
+      labelEl.textContent = '';
+    }
+    if (!isLocked) {
+      const msg = state.status === 'interrupted'
+        ? 'Boss 血条 · 采集未连接（右键添加压机制标记 · 拖动对齐血条）'
+        : 'Boss 血条悬浮窗 · 右键添加压机制标记 · 拖动对齐游戏血条';
+      setText(labelEl, msg);
+    }
+  }
+
+  const list = currentMarkers();
+  const seen = new Set();
+  for (const m of list) {
+    seen.add(m.id);
+    let node = markerNodes.get(m.id);
+    if (!node) {
+      node = document.createElement('div');
+      node.className = 'marker';
+      node.dataset.markerId = m.id;
+      const badge = document.createElement('div');
+      badge.className = 'marker-badge';
+      node.append(badge);
+      node.addEventListener('pointerenter', () => {
+        if (!draggingMarkerId) {
+          hoverMarkerId = m.id;
+          renderHelper();
+        }
+      });
+      node.addEventListener('pointerleave', () => {
+        if (hoverMarkerId === m.id) {
+          hoverMarkerId = null;
+          renderHelper();
+        }
+      });
+      node.addEventListener('pointerdown', onMarkerPointerDown);
+      markersEl.append(node);
+      markerNodes.set(m.id, node);
+    }
+    let tick = tickNodes.get(m.id);
+    if (!tick) {
+      tick = document.createElement('div');
+      tick.className = 'tick-line';
+      ticksEl.append(tick);
+      tickNodes.set(m.id, tick);
+    }
+    const leftCss = Number(m.percent.toFixed(2)) + '%';
+    if (node.style.left !== leftCss) node.style.left = leftCss;
+    if (tick.style.left !== leftCss) tick.style.left = leftCss;
+    let stateCls = 'marker';
+    let tickCls = 'tick-line';
+    if (draggingMarkerId === m.id) stateCls += ' dragging';
+    if (isActive) {
+      const diff = state.percent - m.percent;
+      if (diff <= 0) {
+        stateCls += ' passed';
+        tickCls += ' passed';
+      } else if (diff <= 5) {
+        stateCls += ' approaching';
+        tickCls += ' approaching';
+      }
+    }
+    if (node.className !== stateCls) node.className = stateCls;
+    if (tick.className !== tickCls) tick.className = tickCls;
+    setText(node.firstElementChild, m.percent.toFixed(1) + '%');
+  }
+  for (const [id, node] of markerNodes) {
+    if (!seen.has(id)) {
+      node.remove();
+      markerNodes.delete(id);
+    }
+  }
+  for (const [id, tick] of tickNodes) {
+    if (!seen.has(id)) {
+      tick.remove();
+      tickNodes.delete(id);
+    }
+  }
+  renderHelper();
+}
+
+function onMarkerPointerDown(e) {
+  if (state.locked || e.button !== 0) return;
+  const node = e.currentTarget;
+  const id = node.dataset.markerId;
+  if (!id) return;
+  e.stopPropagation();
+  e.preventDefault();
+  draggingMarkerId = id;
+  draftMarkers = (state.markers || []).map(m => ({ ...m }));
+  try { node.setPointerCapture(e.pointerId); } catch {}
+  render();
+
+  const onMove = ev => {
+    if (draggingMarkerId !== id || !draftMarkers) return;
+    const nextPct = percentFromClientX(ev.clientX, ev.shiftKey);
+    const target = draftMarkers.find(m => m.id === id);
+    if (target && target.percent !== nextPct) {
+      target.percent = nextPct;
+      render();
+    }
+  };
+  const onEnd = async ev => {
+    node.removeEventListener('pointermove', onMove);
+    node.removeEventListener('pointerup', onEnd);
+    node.removeEventListener('pointercancel', onEnd);
+    try { node.releasePointerCapture(ev.pointerId); } catch {}
+    const committed = draftMarkers;
+    draggingMarkerId = null;
+    draftMarkers = null;
+    if (committed) {
+      state = { ...state, markers: committed };
+      render();
+      try {
+        const saved = await window.yysls.bossHpMarkers(committed);
+        if (Array.isArray(saved)) state = { ...state, markers: saved };
+      } catch (err) {
+        window.__yyslsErrors.push(err.message);
+      }
+    }
+    render();
+  };
+  node.addEventListener('pointermove', onMove);
+  node.addEventListener('pointerup', onEnd);
+  node.addEventListener('pointercancel', onEnd);
+}
+
+trackEl.addEventListener('pointerdown', e => {
+  if (state.locked || e.button !== 0) return;
+  const resizeSide = e.target.closest('[data-resize]')?.dataset.resize || null;
+  if (e.target.closest('[data-marker-id]')) return;
+  e.preventDefault();
+  const targetEl = resizeSide ? e.target.closest('[data-resize]') : trackEl;
+  const startX = e.screenX;
+  const startY = e.screenY;
+  try { targetEl.setPointerCapture(e.pointerId); } catch {}
+  window.yysls.bossHpMoveResize({ phase: 'start' });
+
+  const onMove = ev => {
+    const totalDx = ev.screenX - startX;
+    const totalDy = ev.screenY - startY;
+    if (resizeSide) {
+      window.yysls.bossHpMoveResize({ phase: 'resize', side: resizeSide, totalDx });
+    } else {
+      window.yysls.bossHpMoveResize({ phase: 'move', totalDx, totalDy });
+    }
+  };
+  const onEnd = ev => {
+    targetEl.removeEventListener('pointermove', onMove);
+    targetEl.removeEventListener('pointerup', onEnd);
+    targetEl.removeEventListener('pointercancel', onEnd);
+    try { targetEl.releasePointerCapture(ev.pointerId); } catch {}
+    window.yysls.bossHpMoveResize({ phase: 'commit' });
+  };
+  targetEl.addEventListener('pointermove', onMove);
+  targetEl.addEventListener('pointerup', onEnd);
+  targetEl.addEventListener('pointercancel', onEnd);
+});
+
+window.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  if (state.locked) return;
+  const percent = percentFromClientX(e.clientX, false);
+  let markerId = e.target.closest('[data-marker-id]')?.dataset.markerId || null;
+  if (!markerId) {
+    const rect = trackEl.getBoundingClientRect();
+    if (rect.width > 0) {
+      let bestDist = 8;
+      for (const m of currentMarkers()) {
+        const mx = rect.left + (m.percent / 100) * rect.width;
+        const d = Math.abs(e.clientX - mx);
+        if (d < bestDist) {
+          bestDist = d;
+          markerId = m.id;
+        }
+      }
+    }
+  }
+  void window.yysls.bossHpContextMenu({ percent, markerId });
+});
+
+window.yysls.subscribeBossHp(next => {
+  if (!next) return;
+  state = next;
+  if (!document.hidden) render();
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) render();
+});
+render();
+</script>
+</body>
+</html>

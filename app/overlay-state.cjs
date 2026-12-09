@@ -12,4 +12,5 @@ function overlayState(view){
  };
 }
 function buffStateKey(state){return JSON.stringify({...state,buffs:state.buffs?.map(b=>{if(!b)return b;const {remainingSeconds,...fixed}=b;return fixed;})});}
-module.exports={overlayState,buffStateKey};
+function bossHpStateKey(state){return JSON.stringify(state);}
+module.exports={overlayState,buffStateKey,bossHpStateKey};
