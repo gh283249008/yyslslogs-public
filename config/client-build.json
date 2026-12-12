@@ -320,6 +320,85 @@
         "registeredRva": "0x5a7eb94",
         "expected": 21
       }
+    },
+    {
+      "id": "cn-20261206-r66711-win64r",
+      "imageSha256": "6dd09ae9028d6609da4911cf499d710a5d7fc5cf81e114cb843ce0962618dd9a",
+      "gamePath": "D:/yysls/yysls_medium/Engine/Binaries/Win64r/yysls.exe",
+      "build": "2026-12-06/r66711",
+      "stateOffsets": {
+        "luaRootRva": "0x8546db8",
+        "wrapperVtableRva": "0x5d12f18",
+        "rc4VtableRva": "0x5d0f058"
+      },
+      "validation": {
+        "status": "preflight-verified-target-transport-unverified",
+        "authority": "Saved REA semantics plus current bounded module snapshots and offline Capstone byte/reference comparison",
+        "comparison": "outputs\\collector054-20261212\\native\\reviewed-chain-comparison.json",
+        "proofs": [
+          {
+            "finding": "Lua root selected by unique seed_reply caller, with exact identifying string",
+            "seedReply": "0x143133130",
+            "rootCallSite": "0x1431331e4",
+            "rootAccessor": "0x141e310f0",
+            "rootStaticObject": "0x148546db8",
+            "rootStatePointerOffset": 8
+          },
+          {
+            "finding": "Unique wrapper constructor calls unique cipher constructor and wrapper base constructor; same object member offsets",
+            "wrapperCtor": "0x1431d4df0",
+            "cipherCtor": "0x14312e760",
+            "wrapperBaseCtor": "0x14312f8f0",
+            "wrapperVtable": "0x145d12f18",
+            "cipherVtable": "0x145d0f058"
+          },
+          {
+            "finding": "Unique transform constructor calls same wrapper constructor for outbound and inbound; inbound offset remains 0x10",
+            "transformCtor": "0x1431d4670"
+          },
+          {
+            "finding": "Unique cipher constructor calls uniquely matched RC4 KSA; RC4 PRGA independently matches",
+            "ksa": "0x144d74da0",
+            "prga": "0x144d751b0"
+          },
+          {
+            "finding": "rpc_handler native extraction selected by exact rpc_handler string among template-like candidates; userdata extraction independently unique",
+            "rpcHandlerFromLua": "0x141e2cd70",
+            "customUserdata": "0x144fe4780"
+          }
+        ],
+        "limitations": [
+          "Current-session field-chain checks, RC4 permutation checks and unique captured-traffic alignment remain required before use.",
+          "Lua table internals are not exhaustively compared; bounded exact-key lookup must retain all existing checks.",
+          "This profile does not claim live combat completeness or session reconnect success."
+        ],
+        "typeEvidence": {
+          "handler": "0x141e2cd70",
+          "instruction": {
+            "address": "0x141e2cda5",
+            "bytes": "0fb70d4800c503",
+            "instruction": "movzx ecx, word ptr [rip + 0x3c50048]",
+            "ripTargets": [
+              "0x145a7cdf4"
+            ],
+            "targetMetadata": [
+              {
+                "section": ".rdata",
+                "headHex": "1500000064697370617463685f72706300000000676574706565726e616d650000000000656e61626c655f636f6d70726573736f7200000000000000656e6162"
+              }
+            ]
+          },
+          "sectionSha256": "38286aade11c5bdfb580d76c36d64c97dcb076cf7743864df5e68f49f6912d6f",
+          "observedType": 21,
+          "scope": "Saved read-only module section; live object type still requires verification"
+        },
+        "dictionaryEvidence": "outputs/collector054-20261212/schema/verification.json",
+        "pointerEvidence": "outputs/collector054-20261212/pointer-result.json"
+      },
+      "rpcHandlerType": {
+        "registeredRva": "0x5a7cdf4",
+        "expected": 21
+      }
     }
   ]
 }

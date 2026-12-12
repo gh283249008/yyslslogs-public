@@ -2,6 +2,7 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto');
 const bytes=fs.readFileSync(path.join(__dirname,'../../config/personal-buff-baselines.json'));
 const DATA=JSON.parse(bytes),sha256=crypto.createHash('sha256').update(bytes).digest('hex');
+const {resolveCalcpointClass}=require('./game-data-version.cjs');
 const hasPersonalRule=buffNo=>Object.hasOwn(DATA.rules,buffNo);
 const hasSourceBoundStacks=buffNo=>DATA.rules[buffNo]?.sourceBound===true&&DATA.rules[buffNo].maxStacks>1;
 const contextIds=new Set(),absenceIds=new Set(),ownAbsenceIds=new Set();
@@ -33,7 +34,7 @@ function matchesCondition(c,rawCalcpointId,rawSkillId,context){
   [c.sourceHpPercent,context.sourceAttributes?.hpPercent,v=>Number.isFinite(v)&&v>=0&&v<=100&&v<=c.sourceHpPercent.maxInclusive&&(c.sourceHpPercent.minExclusive===undefined||v>c.sourceHpPercent.minExclusive)],
   [c.targetQiPercent,context.targetWeak===true?0:context.targetAttributes?.qiPercent,v=>Number.isFinite(v)&&v>=0&&v<=100&&(c.targetQiPercent>0?v<c.targetQiPercent:v>-c.targetQiPercent)],
   [c.damageType,cp?.[0],v=>v===c.damageType],
-  [c.calcpointClassAny,cp?.[1],v=>c.calcpointClassAny.includes(v)],
+  [c.calcpointClassAny,c.calcpointClassAny?resolveCalcpointClass(rawCalcpointId,context.schemaPreset,context.gameData,cp?.[1]):undefined,v=>c.calcpointClassAny.includes(v)],
   [c.calcpointType,cp?.[2],v=>v===c.calcpointType],
   [c.calcpointTagsAny,cp?.[3],v=>Array.isArray(v)&&v.some(t=>c.calcpointTagsAny.includes(t))],
   [c.calcpointTagsNone,cp?.[3],v=>Array.isArray(v)&&!v.some(t=>c.calcpointTagsNone.includes(t))],
@@ -71,7 +72,7 @@ function matchesCondition(c,rawCalcpointId,rawSkillId,context){
  if(c.any){const branch=c.any.map(node=>matchesCondition(node,rawCalcpointId,rawSkillId,context));values.push(branch.includes(true)?true:branch.includes(null)?null:false);}
  return values.includes(false)?false:values.includes(null)?null:true;
 }
-function observedPersonalBaseline({effects,excludedBaselineBuffNos=new Set(),sourceActorHash,targetActorHash=null,targetAttributes={},sourceAttributes={},targetWeak=null,currentKungfu=null,encounterSchool=null,sourceAbsentBuffs=[],schemaPreset=null,rawCalcpointId,rawSkillId,damageFlags=null}){
+function observedPersonalBaseline({effects,excludedBaselineBuffNos=new Set(),sourceActorHash,targetActorHash=null,targetAttributes={},sourceAttributes={},targetWeak=null,currentKungfu=null,encounterSchool=null,sourceAbsentBuffs=[],gameData,schemaPreset=null,rawCalcpointId,rawSkillId,damageFlags=null}){
  const resultCode=Number.isSafeInteger(damageFlags)&&damageFlags>=0?Math.floor(damageFlags/16777216):null;
  const hitResult=({0:'normal',1:'abrasion',2:'bash',4:'crit',8:'critHeal',16:'evade'})[resultCode]??null;
  const totals={critical:{forcedCritProbability:0,physicalDamage:0,bashDamage:0,addedCritProbability:0,directCritProbability:0,directBashProbability:0},damage:0,attack:0,attackByChannel:{physical:0,A:0,B:0,C:0,D:0,E:0},separate:0,archer:0,preDamageMultiplier:1,penetration:{physical:0,A:0,B:0,C:0,D:0,E:0},typedDamage:{physical:0,A:0,B:0,C:0,D:0,E:0}},entries=[],issues=[],seen=new Set(),groups=new Map();
@@ -90,7 +91,7 @@ function observedPersonalBaseline({effects,excludedBaselineBuffNos=new Set(),sou
   const stacks=rule.maxStacks===1?1:e.charge_level;
   if(!Number.isInteger(stacks)||stacks<1||stacks>rule.maxStacks){issues.push('personal_buff_stacks_unknown:'+e.buffNo);continue;}
   for(const [index,part]of (rule.components||[rule]).entries()){
-   const c=part.condition||{},eligible=matchesCondition(c,rawCalcpointId,rawSkillId,{effects,sourceActorHash,targetActorHash,targetAttributes,sourceAttributes,targetWeak,currentKungfu,encounterSchool,sourceAbsentBuffs,schemaPreset,hitResult,damageFlags});
+   const c=part.condition||{},eligible=matchesCondition(c,rawCalcpointId,rawSkillId,{effects,sourceActorHash,targetActorHash,targetAttributes,sourceAttributes,targetWeak,currentKungfu,encounterSchool,sourceAbsentBuffs,gameData,schemaPreset,hitResult,damageFlags});
    if(eligible===false)continue;
    if(eligible===null){issues.push('personal_buff_hit_condition_unknown:'+e.buffNo);continue;}
    if(rule.partialBaseline)issues.push('personal_buff_partial_baseline:'+e.buffNo);
@@ -127,6 +128,8 @@ function normalDamageEligible(rawCalcpointId,schemaPreset=null){
  return typeof value==='number'?value===1:null;
 }
 function calcpointType(rawCalcpointId,schemaPreset=null){return calcpointRecord(rawCalcpointId,schemaPreset)?.[2]??null;}
-function calcpointClass(rawCalcpointId,schemaPreset=null){return calcpointRecord(rawCalcpointId,schemaPreset)?.[1]??null;}
+function calcpointClass(rawCalcpointId,schemaPreset=null,gameData){
+ return resolveCalcpointClass(rawCalcpointId,schemaPreset,gameData,calcpointRecord(rawCalcpointId,schemaPreset)?.[1]??null);
+}
 function calcpointHasTag(rawCalcpointId,tag,schemaPreset=null){const tags=calcpointRecord(rawCalcpointId,schemaPreset)?.[3];return Array.isArray(tags)?tags.includes(tag):null;}
 module.exports={hasPersonalRule,hasSourceBoundStacks,hasContextRule,hasOwnAbsenceRule:id=>ownAbsenceIds.has(id),hasAbsenceRule:id=>absenceIds.has(id),observedPersonalBaseline,normalDamageEligible,calcpointType,calcpointClass,calcpointHasTag,sha256};

@@ -48,7 +48,7 @@ function simpleHitCredit({gameData,amount,sourceActorHash,targetActorHash,effect
  // Remove its personal copy only after provider/level/type/weak gates pass.
  // Unknown or ambiguous providers keep the observed personal denominator.
  const replaced=new Set(active.filter(e=>e.rule.replacesPersonalBaseline).map(e=>e.buffNo));
- const observedPersonal=personalBuffs.observedPersonalBaseline({effects,excludedBaselineBuffNos:replaced,sourceActorHash,targetActorHash,targetAttributes,sourceAttributes,targetWeak,currentKungfu,encounterSchool:fixedSchool,sourceAbsentBuffs,schemaPreset,rawCalcpointId,rawSkillId,damageFlags});
+ const observedPersonal=personalBuffs.observedPersonalBaseline({gameData,effects,excludedBaselineBuffNos:replaced,sourceActorHash,targetActorHash,targetAttributes,sourceAttributes,targetWeak,currentKungfu,encounterSchool:fixedSchool,sourceAbsentBuffs,schemaPreset,rawCalcpointId,rawSkillId,damageFlags});
  issues.push(...observedPersonal.issues);
  // An explicit complete aggregate already contains these personal SUM buffs.
  // Otherwise retain the observed subset while declaring the remainder unknown.

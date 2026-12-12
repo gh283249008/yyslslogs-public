@@ -1253,3 +1253,7 @@ tools/p2_state_reader.py -text
 "app/boss-hp-feed.cjs" -text
 "app/boss-hp-markers.cjs" -text
 "vendor/kagerou/dist/boss-hp.html" -text
+
+# Preserve 0.5.4 runtime bytes
+"config/decoder-profiles/6dd09ae9028d6609da4911cf499d710a5d7fc5cf81e114cb843ce0962618dd9a.json" -text
+"config/schema-index-cn-20261212-34ee58-10487.json" -text

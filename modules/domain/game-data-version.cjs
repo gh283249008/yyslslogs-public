@@ -10,6 +10,19 @@ function validate(data){
   if(!hex(hash)||typeof p?.id!=='string'||!p.id||!p.ruleOverrides||Object.keys(p.ruleOverrides).length!==data.versionedRuleIds.length)throw Error('invalid_game_data_profile');
   for(const id of data.versionedRuleIds){const r=p.ruleOverrides[id];if(!r||Object.keys(r).length!==1||!Number.isFinite(r.defensePerStack)||r.defensePerStack<=0||r.defensePerStack>=1)throw Error('invalid_game_data_rule_override');}
  }
+ if(data.calcpointClasses!==undefined){
+  const records=data.calcpointClasses;
+  if(!records||typeof records!=='object'||Array.isArray(records))throw Error('invalid_calcpoint_classes');
+  for(const [id,row] of Object.entries(records)){
+   const versions=row?.byManifest;
+   if(!/^[1-9][0-9]*$/.test(id)||!Number.isSafeInteger(Number(id))||
+      !Number.isSafeInteger(row?.preset)||row.preset<1||!versions||typeof versions!=='object'||
+      Array.isArray(versions)||!Object.keys(versions).length)throw Error('invalid_calcpoint_version');
+   for(const [hash,cls] of Object.entries(versions)){
+    if(!hex(hash)||!Object.hasOwn(data.profiles,hash)||!Number.isSafeInteger(cls)||cls<0)throw Error('invalid_calcpoint_class');
+   }
+  }
+ }
  return true;
 }
 validate(DATA);
@@ -29,10 +42,18 @@ function resolveRule(rule,id,gameData){
  const marker=normalizeGameData(gameData),profile=marker.manifestSha256&&DATA.profiles[marker.manifestSha256];
  return profile?{...rule,...profile.ruleOverrides[id]}:null;
 }
+// Two HD builds can have identical property dictionaries and different jm_class values.
+function resolveCalcpointClass(id,preset,gameData,original){
+ const row=DATA.calcpointClasses?.[id];
+ if(!row||gameData===undefined)return original;
+ const hash=normalizeGameData(gameData).manifestSha256;
+ if(row.preset!==preset||!hash||!Object.hasOwn(row.byManifest,hash))return null;
+ return row.byManifest[hash];
+}
 function assertSameGameData(sources){
  if(!sources.length)return;
  const first=sources[0],key=gameDataKey(first?.gameData);
  if(key==='legacy-unversioned'&&sources.every(s=>gameDataKey(s?.gameData)===key))return;
  if(!first?.sessionId||sources.some(s=>s?.sessionId!==first.sessionId||gameDataKey(s?.gameData)!==key))throw Error('inconsistent_session_game_data');
 }
-module.exports={sha256,validate,validatePolicy,normalizeGameData,gameDataKey,createSessionSource,resolveRule,assertSameGameData};
+module.exports={sha256,validate,validatePolicy,resolveCalcpointClass,normalizeGameData,gameDataKey,createSessionSource,resolveRule,assertSameGameData};
