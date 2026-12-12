@@ -35,7 +35,7 @@ const arg=n=>{let i=process.argv.indexOf(n);return i<0?null:process.argv[i+1];};
 let activeTest=null;try{activeTest=JSON.parse(fs.readFileSync(path.join(root,'evidence/p1/active-test.json')));}catch{}
 let latest=path.resolve(arg('--live-file')||path.join(dataRoot,'waiting/latest.json'));
 if(!arg('--live-file')){fs.mkdirSync(path.dirname(latest),{recursive:true});fs.writeFileSync(latest,JSON.stringify({schemaVersion:1,source:{mode:'live',sessionId:'waiting'},observedAt:null,publishedAt:new Date().toISOString(),actors:[],sequence:0,npcNo:null,timeCostSeconds:0,health:{status:'starting',session:'pending',gap:false,stale:true}}));}
-const monitor=require('./buff-selection.cjs');
+const monitor=require('./buff-groups.cjs');
 let selectedBuffs=monitor.readSelection(dataRoot);
 let bossHpMarkers=bossHpMarkersStore.readMarkers(dataRoot);
 const newMonitor=(file,subject=null)=>new BuffMonitorFeed(file,{definitions:monitor.definitions(selectedBuffs),subject});
@@ -254,11 +254,15 @@ app.whenReady().then(async()=>{
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:!checks,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   win.setAlwaysOnTop(true,'screen-saver');
   win.on('show',()=>send(true));
-  buffWin=new BrowserWindow({...buffBounds,width:478,height:150,minWidth:120,minHeight:88,maxWidth:520,frame:false,transparent:true,resizable:false,alwaysOnTop:true,show:!checks,skipTaskbar:true,focusable:true,icon:path.join(__dirname,'assets/logo.png'),backgroundColor:'#00000000',title:'燕云 Logs · Buff 提示',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+  const {monitorBounds}=require('./buff-window.cjs');
+  if(!Number.isSafeInteger(buffBounds.x)||!Number.isSafeInteger(buffBounds.y))buffBounds={x:830,y:100};
+  const buffRect=(count,editing)=>monitorBounds(buffBounds,screen.getDisplayNearestPoint({x:buffBounds.x,y:buffBounds.y}).workArea,count,editing,buffLocked);
+  buffWin=new BrowserWindow({...buffRect(),minWidth:120,minHeight:40,hasShadow:false,frame:false,transparent:true,resizable:false,alwaysOnTop:true,show:!checks,skipTaskbar:true,focusable:true,icon:path.join(__dirname,'assets/logo.png'),backgroundColor:'#00000000',title:'燕云 Logs · Buff 提示',webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   buffWin.setAlwaysOnTop(true,'screen-saver');
   buffWin.on('show',()=>send(true));
   buffWin.on('close',event=>{if(!app.isQuitting){event.preventDefault();buffWin.hide();}});
-  buffWin.on('move',()=>{try{fs.mkdirSync(path.dirname(buffPrefs),{recursive:true});fs.writeFileSync(buffPrefs,JSON.stringify(buffWin.getBounds()));}catch{}});
+  buffWin.on('will-move',(_,next)=>{buffBounds=next;});
+  buffWin.on('moved',()=>{if(checks)return;try{fs.mkdirSync(path.dirname(buffPrefs),{recursive:true});fs.writeFileSync(buffPrefs,JSON.stringify(buffBounds));}catch{}});
   bossHpWin=new BrowserWindow({...bossHpBounds,minWidth:240,maxWidth:2400,minHeight:BOSS_HP_WIN_HEIGHT,maxHeight:BOSS_HP_WIN_HEIGHT,frame:false,transparent:true,resizable:false,hasShadow:false,alwaysOnTop:true,show:false,skipTaskbar:true,focusable:true,icon:path.join(__dirname,'assets/logo.png'),backgroundColor:'#00000000',title:'燕云 Logs · Boss 血条',webPreferences:{preload:path.join(__dirname,'preload.cjs'),backgroundThrottling:!checks,contextIsolation:true,nodeIntegration:false,sandbox:true}});
   bossHpWin.setAlwaysOnTop(true,'screen-saver');
   bossHpWin.on('show',()=>sendBossHp(true));
@@ -271,23 +275,20 @@ app.whenReady().then(async()=>{
   ipcMain.on('ready',e=>{if(mainWindowAlive()&&e.sender===win.webContents)send(true);});
   ipcMain.on('monitor-layout',(event,count,editing)=>{
     if(event.sender!==buffWin.webContents||!Number.isSafeInteger(count)||count<0||typeof editing!=='boolean')return;
-    const bounds=buffWin.getBounds(),area=screen.getDisplayMatching(bounds).workArea;
-    const height=Math.min(area.height,editing&&!buffLocked?320:150+Math.max(0,Math.ceil(count/4)-1)*124);
-    const y=Math.max(area.y,Math.min(bounds.y,area.y+area.height-height));
-    if(bounds.height!==height||bounds.y!==y)buffWin.setBounds({...bounds,height,y});
+    const before=buffWin.getBounds(),next=buffRect(count,editing);
+    if(Object.keys(next).some(k=>next[k]!==before[k]))buffWin.setBounds(next);
   });
   ipcMain.handle('monitor-settings',(event,next)=>{
     if(event.sender!==buffWin.webContents)throw Error('无效窗口');
     buffFeed.poll(monitorHealth(),lastView?.snapshot);
     if(next!==undefined){
-      const selection=Array.isArray(next)?next:next?.selection;
-      monitor.definitions(selection);
+      const selection=monitor.compact(Array.isArray(next)?next:next?.selection);
       const previousSubject=buffFeed.subject;
       if(!Array.isArray(next))buffFeed.setSubject(next.subject||null,next.sessionId);
       try{monitor.saveSelection(dataRoot,selection);}catch(error){buffFeed.subject=previousSubject;throw error;}
       selectedBuffs=selection;buffFeed=newMonitor(latest,buffFeed.subject);send(true);
     }
-    return {selection:selectedBuffs,names:next===undefined?monitor.names:undefined,groups:monitor.groups,subjects:buffFeed.subjectOptions(),subject:buffFeed.selectedActor(),sessionId:buffFeed.sessionId};
+    return {selection:selectedBuffs,catalog:next===undefined?monitor.catalog:undefined,subjects:buffFeed.subjectOptions(),subject:buffFeed.selectedActor(),sessionId:buffFeed.sessionId};
   });
   ipcMain.handle('capture-folder',async(event,choose)=>{
     if(event.sender!==buffWin.webContents)throw Error('无效窗口');

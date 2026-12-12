@@ -299,7 +299,9 @@
       "required": {
         "schemaVersion": "number",
         "legacyWithoutMarker": "string",
-        "profiles": "object"
+        "profiles": "object",
+        "splitHp": "array",
+        "bossQi": "object"
       }
     },
     "config/schema-index-cn-20261106-10269.json": {

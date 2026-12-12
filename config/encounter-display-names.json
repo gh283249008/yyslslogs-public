@@ -2010,5 +2010,37 @@
         }
       ]
     }
+  },
+  "splitHp": [
+    {
+      "dungeonSid": 248,
+      "dungeonGameId": 571,
+      "statisticNpcNo": 149,
+      "fake": {
+        "npcTemplateNo": 22800007,
+        "customValueId": 228000073,
+        "serialId": 4,
+        "dungeonSerialId": 4
+      }
+    },
+    {
+      "dungeonSid": 250,
+      "dungeonGameId": 572,
+      "statisticNpcNo": 149,
+      "fake": {
+        "npcTemplateNo": 22800007,
+        "customValueId": 228000072,
+        "serialId": 4,
+        "dungeonSerialId": 4
+      }
+    }
+  ],
+  "bossQi": {
+    "baseMs": 10000,
+    "extensionMsPerStack": 200,
+    "maxStacksByBuff": {
+      "200172": 20,
+      "200173": 10
+    }
   }
 }

@@ -263,14 +263,145 @@ body.locked .resize-grip {
   display: none;
 }
 </style>
+<style>
+#boss-qi {
+  position: absolute;
+  z-index: 30;
+  top: 1px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 0 6px;
+  line-height: 17px;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 4px;
+  white-space: nowrap;
+  color: #d5f9ff;
+  background: #0d2433f5;
+  border: 1px solid #6ba6af;
+  box-shadow: 0 1px 3px #0007;
+}
+#boss-qi.weak {
+  color: #ffecac;
+  border-color: #f0bc60;
+  background: #331c10fa;
+}
+#helper:not([hidden]) + #boss-qi { visibility: hidden; }
+@media (width < 360px) {
+  #boss-qi { font-size: 10px; padding-inline: 2px; }
+  #markers .marker-badge { font-size: 9px; padding-inline: 1px; }
+}
+/* Very dense marks still retain their tick, tooltip and drag target. */
+#markers .marker-badge.covered { visibility: hidden; }
+#track.split #fill-clip, #track.split #label, #track:not(.split) #split-hp {
+  display: none;
+}
+#split-hp {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  pointer-events: none;
+  overflow: hidden;
+}
+#split-hp::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: #fff0c8;
+  box-shadow: 0 0 3px #130f0a;
+}
+.hp-half {
+  flex: 1 1 0;
+  min-width: 0;
+  position: relative;
+}
+.half-fill {
+  position: absolute;
+  inset-block: 0;
+  width: 0;
+}
+/* Each width is a percentage of its own half. The center is always zero. */
+#real .half-fill {
+  right: 0;
+  background: linear-gradient(#de5851, #b73634 56%, #8e2221);
+  box-shadow: inset 1px 0 #ffe6d9;
+}
+#fake .half-fill {
+  left: 0;
+  background: linear-gradient(#418cb1, #236488 56%, #194565);
+  box-shadow: inset -1px 0 #d5f4ff;
+}
+.half-label {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px #000, 0 0 4px #000, 0 0 7px #000;
+}
+.hp-role {
+  font-size: 11px;
+  line-height: 14px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: #360c0ed9;
+  color: #ffded1;
+}
+#fake .hp-role { color: #cdf4ff; background: #092339e6; }
+#fake .hp-pct { color: #cbf3ff; }
+.hp-half.unknown .hp-nums { display: none; }
+@media (width < 774px) { .half-label .hp-boss { display: none; } }
+@media (width < 562px) { .half-label .hp-limit { display: none; } }
+@media (width < 386px) { .half-label .hp-nums { display: none; } }
+
+/* Keep a mirrored pair of badges clear of the seam and the window edges.
+   Only the badge moves. Its arrow and the tick remain on the exact percentage. */
+#track.split ~ #markers { container-type: inline-size; --edge: 9px; --seam: 23px; }
+@media (width < 360px) {
+  #track.split ~ #markers { --edge: 3px; --seam: 17px; }
+}
+.marker[data-side="real"] { --shift: calc(clamp(var(--edge), var(--at), 50cqw - var(--seam)) - var(--at)); }
+.marker[data-side="fake"] { --shift: calc(clamp(50cqw + var(--seam), var(--at), 100cqw - var(--edge)) - var(--at)); }
+#track.split ~ #markers .marker-badge { left: calc(50% + var(--shift)); }
+#track.split ~ #markers .marker-badge::after { left: calc(50% - var(--shift)); }
+</style>
 </head>
 <body class="inactive">
 <div id="root">
   <div id="top-zone">
     <div id="helper" hidden></div>
+    <div id="boss-qi" hidden></div>
   </div>
   <div id="track">
     <div id="fill-clip"><div id="fill"></div></div>
+<div id="split-hp">
+  <div class="hp-half" id="real">
+    <div class="half-fill"></div>
+    <div class="half-label">
+      <span class="hp-role">真</span><span class="hp-boss"></span>
+      <span class="hp-nums"><span class="hp-current"></span><span class="hp-limit"></span></span>
+      <span class="hp-pct"></span>
+    </div>
+  </div>
+  <div class="hp-half" id="fake">
+    <div class="half-fill"></div>
+    <div class="half-label">
+      <span class="hp-role">假</span><span class="hp-boss"></span>
+      <span class="hp-nums"><span class="hp-current"></span><span class="hp-limit"></span></span>
+      <span class="hp-pct"></span>
+    </div>
+  </div>
+</div>
     <div id="ticks"></div>
     <div id="label">Boss 血条悬浮窗 · 右键添加压机制标记 · 拖动对齐游戏血条</div>
     <div class="resize-grip left" data-resize="left" title="左右拖动调整血条宽度"></div>
@@ -338,49 +469,7 @@ function currentMarkers() {
   return draftMarkers || state.markers || [];
 }
 
-function percentFromClientX(clientX, snapInt = false) {
-  const rect = trackEl.getBoundingClientRect();
-  if (!(rect.width > 0)) return 50;
-  const raw = ((clientX - rect.left) / rect.width) * 100;
-  return snapInt ? clamp(Math.round(raw), 1, 99) : round01(raw);
-}
-
-function formatMarkerHelper(marker) {
-  if (!marker) return '';
-  const pctStr = marker.percent.toFixed(1) + '%';
-  if (state.active && state.hpMax > 0 && typeof state.hp === 'number') {
-    const targetHp = state.hpMax * (marker.percent / 100);
-    const diff = state.hp - targetHp;
-    if (diff > 0) {
-      return `压机制线 ${pctStr}（${fmtHp(targetHp)}）· 距此线还差 ${fmtHp(diff)}`;
-    }
-    return `压机制线 ${pctStr}（${fmtHp(targetHp)}）· 已压过此线`;
-  }
-  return `压机制标记 ${pctStr} · 左右拖动调整 · 右键可删除`;
-}
-
-function renderHelper() {
-  if (state.locked) {
-    if (!helperEl.hidden) helperEl.hidden = true;
-    return;
-  }
-  const activeId = draggingMarkerId || hoverMarkerId;
-  const list = currentMarkers();
-  const target = activeId ? list.find(m => m.id === activeId) : null;
-  if (!target) {
-    if (!helperEl.hidden) helperEl.hidden = true;
-    return;
-  }
-  setText(helperEl, formatMarkerHelper(target));
-  if (helperEl.hidden) helperEl.hidden = false;
-}
-
-function render() {
-  const isActive = Boolean(state.active && state.hpMax > 0 && typeof state.hp === 'number');
-  const isLocked = Boolean(state.locked);
-  document.body.classList.toggle('locked', isLocked);
-  document.body.classList.toggle('inactive', !isActive);
-
+function renderSingle(isActive, isLocked) {
   if (isActive) {
     const pct = clamp(Number(state.percent) || 0, 0, 100);
     const widthCss = Number(pct.toFixed(3)) + '%';
@@ -408,111 +497,225 @@ function render() {
       setText(labelEl, msg);
     }
   }
+}
 
-  const list = currentMarkers();
+// Inserted into the existing Boss HP renderer. Markers are stored once in
+// per-actor percentages. Mirroring them never changes the saved preferences.
+const halves = ['real', 'fake'];
+const roleNames = { real: '真', fake: '假' };
+const splitMode = () => Boolean(state.active && state.split);
+const markerSides = () => splitMode() ? halves : ['single'];
+const reading = side => side === 'single' ? state : state.split?.[side];
+const qiEl = document.getElementById('boss-qi');
+let qiLayout;
+
+function renderQi() {
+  const qi = state.active && state.qi;
+  if (qiEl.hidden !== !qi) qiEl.hidden = !qi;
+  if (!qi) {
+    if (qiLayout) for (const node of markerNodes.values()) node.firstElementChild.classList.remove('covered');
+    qiLayout = null;
+    return;
+  }
+  const current = qi.current > 0 && qi.current < 0.1 ? '<0.1' : String(Number(qi.current.toFixed(1)));
+  const timer = qi.remainingTenths ? ' ' + (qi.remainingTenths / 10).toFixed(1) + '秒' : '';
+  const bonus = qi.extraMs > 0 && innerWidth >= 360 ? '  +' + (qi.extraMs / 1000).toFixed(1) + '秒' : '';
+  const text = qi.weak ? '气竭' + timer + bonus : '真气 ' + current;
+  qiEl.classList.toggle('weak', qi.weak);
+  setText(qiEl, text);
+
+  // Keep the lower strip transparent over the game's own resource bar. Place
+  // the label in the nearest free space between the existing marker badges.
+  const layout = [innerWidth, splitMode(), text.replace(/\d/g, '0'),
+    ...currentMarkers().map(m => m.id + ':' + m.percent)].join('|');
+  if (qiLayout === layout) return;
+  qiLayout = layout;
+  const bounds = qiEl.parentElement.getBoundingClientRect();
+  const half = qiEl.offsetWidth / 2;
+  const center = innerWidth / 2;
+  const boxes = [...markerNodes.values()].map(node => {
+    const badge = node.firstElementChild;
+    const { left, right } = badge.getBoundingClientRect();
+    return { badge, left, right };
+  });
+  boxes.sort((a, b) => a.left - b.left);
+  let left = 1, best = center, distance = Infinity, widest = 0;
+  for (const box of [...boxes, { left: innerWidth - 1 }]) {
+    const right = box.left - 2;
+    if (right - left >= 2 * half) {
+      const x = clamp(center, left + half, right - half);
+      if (Math.abs(center - x) < distance) {
+        best = x;
+        distance = Math.abs(center - x);
+      }
+    } else if (distance === Infinity && right - left > widest) {
+      widest = right - left;
+      best = clamp((left + right) / 2, half + 1, innerWidth - half - 1);
+    }
+    left = Math.max(left, box.right + 2);
+  }
+  qiEl.style.left = (best - bounds.left) + 'px';
+  for (const { badge, left, right } of boxes) {
+    badge.classList.toggle('covered', right > best - half && left < best + half);
+  }
+}
+window.addEventListener('resize', render);
+
+function renderHalf(side) {
+  const el = document.getElementById(side);
+  const bar = reading(side);
+  const fill = el.querySelector('.half-fill');
+  const width = Number((bar?.percent ?? 0).toFixed(3)) + '%';
+  if (fill.style.width !== width) fill.style.width = width;
+  el.classList.toggle('unknown', !bar);
+  setText(el.querySelector('.hp-boss'), state.bossName);
+  setText(el.querySelector('.hp-current'), bar ? fmtHp(bar.hp) : '');
+  setText(el.querySelector('.hp-limit'), bar ? ' / ' + fmtHp(bar.hpMax) : '');
+  setText(el.querySelector('.hp-pct'), bar ? fmtPct(bar.percent) + '%' : '—');
+}
+
+function markerX(percent, side) {
+  if (side === 'real') return 50 - percent / 2;
+  if (side === 'fake') return 50 + percent / 2;
+  return percent;
+}
+
+function percentFromClientX(clientX, snapInt = false, side = null) {
+  const rect = trackEl.getBoundingClientRect();
+  if (!(rect.width > 0)) return 50;
+  const x = (clientX - rect.left) / rect.width * 100;
+  // Pin a drag to its starting half, including when it crosses the seam.
+  const raw = !splitMode() ? x : side === 'real' ? 100 - 2*x :
+    side === 'fake' ? 2*x - 100 : Math.abs(2*x - 100);
+  return snapInt ? clamp(Math.round(raw), 1, 99) : round01(raw);
+}
+
+function renderHelper() {
+  const node = markerNodes.get(draggingMarkerId || hoverMarkerId);
+  const marker = node && currentMarkers().find(m => m.id === node.dataset.markerId);
+  const hidden = Boolean(state.locked || !marker);
+  if (helperEl.hidden !== hidden) helperEl.hidden = hidden;
+  if (helperEl.hidden) return;
+  const side = node.dataset.side;
+  const bar = reading(side);
+  const pct = marker.percent.toFixed(1) + '%';
+  const label = side === 'single' ? '压机制线 ' : roleNames[side] + ' ';
+  if (!state.active) return setText(helperEl, '压机制标记 ' + pct + ' · 左右拖动调整 · 右键可删除');
+  if (!bar) return setText(helperEl, label + pct + ' · 血量待同步');
+  const target = bar.hpMax * (marker.percent / 100);
+  const diff = bar.hp - target;
+  const status = diff > 0 ? '距此线还差 ' + fmtHp(diff) : '已压过此线';
+  setText(helperEl, label + pct + '（' + fmtHp(target) + '）· ' + status);
+}
+
+function createMarker(key, id, side) {
+  const node = document.createElement('div');
+  node.dataset.markerId = id;
+  node.dataset.side = side;
+  const badge = document.createElement('div');
+  badge.className = 'marker-badge';
+  node.append(badge);
+  node.addEventListener('pointerenter', () => {
+    if (!draggingMarkerId) {
+      hoverMarkerId = key;
+      renderHelper();
+    }
+  });
+  node.addEventListener('pointerleave', () => {
+    if (hoverMarkerId === key) {
+      hoverMarkerId = null;
+      renderHelper();
+    }
+  });
+  node.addEventListener('pointerdown', e => onMarkerPointerDown(e, key));
+  markersEl.append(node);
+  markerNodes.set(key, node);
+  const tick = document.createElement('div');
+  ticksEl.append(tick);
+  tickNodes.set(key, tick);
+  return node;
+}
+
+function render() {
+  const split = splitMode();
+  const active = Boolean(state.active && (split || (state.hpMax > 0 && typeof state.hp === 'number')));
+  document.body.classList.toggle('locked', Boolean(state.locked));
+  document.body.classList.toggle('inactive', !active);
+  if (trackEl.classList.contains('split') !== split || state.locked) {
+    draggingMarkerId = hoverMarkerId = draftMarkers = null;
+  }
+  trackEl.classList.toggle('split', split);
+  if (split) halves.forEach(renderHalf);
+  else renderSingle(active, state.locked);
+
   const seen = new Set();
-  for (const m of list) {
-    seen.add(m.id);
-    let node = markerNodes.get(m.id);
-    if (!node) {
-      node = document.createElement('div');
-      node.className = 'marker';
-      node.dataset.markerId = m.id;
-      const badge = document.createElement('div');
-      badge.className = 'marker-badge';
-      node.append(badge);
-      node.addEventListener('pointerenter', () => {
-        if (!draggingMarkerId) {
-          hoverMarkerId = m.id;
-          renderHelper();
-        }
-      });
-      node.addEventListener('pointerleave', () => {
-        if (hoverMarkerId === m.id) {
-          hoverMarkerId = null;
-          renderHelper();
-        }
-      });
-      node.addEventListener('pointerdown', onMarkerPointerDown);
-      markersEl.append(node);
-      markerNodes.set(m.id, node);
+  for (const side of markerSides()) {
+    const bar = reading(side);
+    for (const m of currentMarkers()) {
+      const key = side + ':' + m.id;
+      seen.add(key);
+      const node = markerNodes.get(key) || createMarker(key, m.id, side);
+      const tick = tickNodes.get(key);
+      const x = Number(markerX(m.percent, side).toFixed(2)) + '%';
+      if (node.style.left !== x) {
+        node.style.left = x;
+        if (split) node.style.setProperty('--at', x.slice(0, -1) + 'cqw');
+      }
+      if (tick.style.left !== x) tick.style.left = x;
+      const diff = active && bar ? bar.percent - m.percent : Infinity;
+      const status = diff <= 0 ? ' passed' : diff <= 5 ? ' approaching' : '';
+      const cls = 'marker' + status + (draggingMarkerId === key ? ' dragging' : '');
+      if (node.className !== cls) node.className = cls;
+      if (tick.className !== 'tick-line' + status) tick.className = 'tick-line' + status;
+      setText(node.firstElementChild, (innerWidth < 360 ? m.percent : m.percent.toFixed(1)) + '%');
     }
-    let tick = tickNodes.get(m.id);
-    if (!tick) {
-      tick = document.createElement('div');
-      tick.className = 'tick-line';
-      ticksEl.append(tick);
-      tickNodes.set(m.id, tick);
-    }
-    const leftCss = Number(m.percent.toFixed(2)) + '%';
-    if (node.style.left !== leftCss) node.style.left = leftCss;
-    if (tick.style.left !== leftCss) tick.style.left = leftCss;
-    let stateCls = 'marker';
-    let tickCls = 'tick-line';
-    if (draggingMarkerId === m.id) stateCls += ' dragging';
-    if (isActive) {
-      const diff = state.percent - m.percent;
-      if (diff <= 0) {
-        stateCls += ' passed';
-        tickCls += ' passed';
-      } else if (diff <= 5) {
-        stateCls += ' approaching';
-        tickCls += ' approaching';
+  }
+  for (const map of [markerNodes, tickNodes]) {
+    for (const [key, node] of map) {
+      if (!seen.has(key)) {
+        node.remove();
+        map.delete(key);
       }
     }
-    if (node.className !== stateCls) node.className = stateCls;
-    if (tick.className !== tickCls) tick.className = tickCls;
-    setText(node.firstElementChild, m.percent.toFixed(1) + '%');
   }
-  for (const [id, node] of markerNodes) {
-    if (!seen.has(id)) {
-      node.remove();
-      markerNodes.delete(id);
-    }
-  }
-  for (const [id, tick] of tickNodes) {
-    if (!seen.has(id)) {
-      tick.remove();
-      tickNodes.delete(id);
-    }
-  }
+  renderQi();
   renderHelper();
 }
 
-function onMarkerPointerDown(e) {
-  if (state.locked || e.button !== 0) return;
-  const node = e.currentTarget;
-  const id = node.dataset.markerId;
-  if (!id) return;
+function onMarkerPointerDown(e, key) {
+  if (state.locked || e.button !== 0 || draggingMarkerId) return;
   e.stopPropagation();
   e.preventDefault();
-  draggingMarkerId = id;
-  draftMarkers = (state.markers || []).map(m => ({ ...m }));
+  const node = e.currentTarget;
+  const { markerId, side } = node.dataset;
+  const draft = state.markers.map(m => ({ ...m }));
+  const marker = draft.find(m => m.id === markerId);
+  if (!marker) return;
+  draggingMarkerId = key;
+  draftMarkers = draft;
   try { node.setPointerCapture(e.pointerId); } catch {}
   render();
-
-  const onMove = ev => {
-    if (draggingMarkerId !== id || !draftMarkers) return;
-    const nextPct = percentFromClientX(ev.clientX, ev.shiftKey);
-    const target = draftMarkers.find(m => m.id === id);
-    if (target && target.percent !== nextPct) {
-      target.percent = nextPct;
+  const move = ev => {
+    if (ev.pointerId !== e.pointerId || draftMarkers !== draft) return;
+    const percent = percentFromClientX(ev.clientX, ev.shiftKey, side);
+    if (marker.percent !== percent) {
+      marker.percent = percent;
       render();
     }
   };
-  const onEnd = async ev => {
-    node.removeEventListener('pointermove', onMove);
-    node.removeEventListener('pointerup', onEnd);
-    node.removeEventListener('pointercancel', onEnd);
-    try { node.releasePointerCapture(ev.pointerId); } catch {}
-    const committed = draftMarkers;
-    draggingMarkerId = null;
-    draftMarkers = null;
-    if (committed) {
-      state = { ...state, markers: committed };
+  const end = async ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    node.removeEventListener('pointermove', move);
+    node.removeEventListener('pointerup', end);
+    node.removeEventListener('pointercancel', end);
+    try { node.releasePointerCapture(e.pointerId); } catch {}
+    if (draftMarkers !== draft) return;
+    draggingMarkerId = draftMarkers = null;
+    if (ev.type === 'pointerup') {
+      state = { ...state, markers: draft };
       render();
       try {
-        const saved = await window.yysls.bossHpMarkers(committed);
+        const saved = await window.yysls.bossHpMarkers(draft);
         if (Array.isArray(saved)) state = { ...state, markers: saved };
       } catch (err) {
         window.__yyslsErrors.push(err.message);
@@ -520,9 +723,28 @@ function onMarkerPointerDown(e) {
     }
     render();
   };
-  node.addEventListener('pointermove', onMove);
-  node.addEventListener('pointerup', onEnd);
-  node.addEventListener('pointercancel', onEnd);
+  node.addEventListener('pointermove', move);
+  node.addEventListener('pointerup', end);
+  node.addEventListener('pointercancel', end);
+}
+
+function onTrackContextMenu(e) {
+  e.preventDefault();
+  if (state.locked) return;
+  const percent = percentFromClientX(e.clientX);
+  let markerId = e.target.closest('[data-marker-id]')?.dataset.markerId || null;
+  if (!markerId) {
+    let nearest = 8;
+    for (const node of markerNodes.values()) {
+      const rect = node.getBoundingClientRect();
+      const distance = Math.abs(e.clientX - (rect.left + rect.width / 2));
+      if (distance < nearest) {
+        nearest = distance;
+        markerId = node.dataset.markerId;
+      }
+    }
+  }
+  void window.yysls.bossHpContextMenu({ percent, markerId });
 }
 
 trackEl.addEventListener('pointerdown', e => {
@@ -557,27 +779,7 @@ trackEl.addEventListener('pointerdown', e => {
   targetEl.addEventListener('pointercancel', onEnd);
 });
 
-window.addEventListener('contextmenu', e => {
-  e.preventDefault();
-  if (state.locked) return;
-  const percent = percentFromClientX(e.clientX, false);
-  let markerId = e.target.closest('[data-marker-id]')?.dataset.markerId || null;
-  if (!markerId) {
-    const rect = trackEl.getBoundingClientRect();
-    if (rect.width > 0) {
-      let bestDist = 8;
-      for (const m of currentMarkers()) {
-        const mx = rect.left + (m.percent / 100) * rect.width;
-        const d = Math.abs(e.clientX - mx);
-        if (d < bestDist) {
-          bestDist = d;
-          markerId = m.id;
-        }
-      }
-    }
-  }
-  void window.yysls.bossHpContextMenu({ percent, markerId });
-});
+window.addEventListener('contextmenu', onTrackContextMenu);
 
 window.yysls.subscribeBossHp(next => {
   if (!next) return;

@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { StringDecoder } = require('node:string_decoder');
 
+const { hpReading, splitReading } = require('./boss-hp-split.cjs');
+const { BossQi } = require('./boss-qi.cjs');
 const scopedCatalog = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../evidence/p1/encounter-retest/scoped-catalog.json'), 'utf8')
 );
@@ -143,6 +145,7 @@ class BossHpFeed {
     this.spaces = new Map();
     this.currentSpaceHash = null;
     this.actors = new Map();
+    this.qi = new BossQi(MAX_ACTORS);
     this.interrupted = false;
   }
 
@@ -151,6 +154,7 @@ class BossHpFeed {
     if (this.sessionId === sessionId) return true;
     if (this.seenSessions.has(sessionId)) return false;
     if (this.sessionId) {
+      this.qi.invalidate();
       this.seenSessions.add(this.sessionId);
       if (this.seenSessions.size > 64) {
         this.seenSessions.delete(this.seenSessions.values().next().value);
@@ -201,6 +205,7 @@ class BossHpFeed {
     if (!event || typeof event !== 'object') return;
     if (!this._acceptSession(event.source?.sessionId)) return;
     const ord = typeof event.transportRecordOrdinal === 'number' ? event.transportRecordOrdinal : null;
+    if (event.kind === 'target-qi-state') return this.qi.resource(event);
     if (event.kind === 'encounter-identity' && event.spaceHash) {
       const space = this._ensureSpace(event.spaceHash);
       this._applyIdentityContext(space, event, ord);
@@ -209,6 +214,9 @@ class BossHpFeed {
     if (event.kind === 'boss-battle-state' && event.spaceHash) {
       const space = this._ensureSpace(event.spaceHash);
       space.bossBattleSeen = true;
+      if (!event.active && space.battleActive) {
+        for (const npc of space.npcs) if (npc.actorHash) this.qi.invalidate(npc.actorHash, ord);
+      }
       space.battleActive = Boolean(event.active);
       if (event.active) space.dungeonCompleted = false;
       if (typeof ord === 'number' && ord > space.lastOrdinal) space.lastOrdinal = ord;
@@ -242,6 +250,10 @@ class BossHpFeed {
     if (!event || typeof event !== 'object') return;
     if (!this._acceptSession(event.source?.sessionId)) return;
     if (event.status === 'invalidated') {
+      if (event.reason === 'transport_gap' || event.reason === 'guid_rebound' ||
+          (typeof event.reason === 'string' && event.reason.startsWith('observed_aoi_'))) {
+        this.qi.invalidate(event.targetActorHash, event.transportRecordOrdinal);
+      }
       const actor = event.targetActorHash;
       if (!actor) {
         this.actors.clear();
@@ -289,6 +301,7 @@ class BossHpFeed {
   consumeMonitor(event) {
     if (!event || typeof event !== 'object') return;
     if (!this._acceptSession(event.source?.sessionId)) return;
+    this.qi.monitor(event);
     if (event.kind === 'monitor_invalidate' && !event.targetActorHash) {
       if (event.reason === 'session_end') {
         this.actors.clear();
@@ -343,11 +356,12 @@ class BossHpFeed {
     this.monitorReader.read(row => this.consumeMonitor(row), resetAll);
   }
 
-  poll(health = null, snapshot = null) {
+  poll(health = null, snapshot = null, now = Date.now()) {
     this.readNew();
     const catchingUp = this.encounterReader.catchingUp || this.attributeReader.catchingUp || this.monitorReader.catchingUp;
     const disconnected = health?.session === 'invalid' || ['invalid', 'stopped', 'connection-closed'].includes(health?.status);
     if (disconnected) {
+      this.qi.invalidate();
       this.interrupted = true;
     }
     const inactive = status => ({
@@ -376,6 +390,21 @@ class BossHpFeed {
     const statNpcNo = sameSession && snapshot?.encounterClock?.spaceHash === space.spaceHash && Number.isInteger(snapshot?.npcNo)
       ? snapshot.npcNo
       : null;
+
+    const active = reading => ({
+      schemaVersion: 1,
+      source: { sessionId: this.sessionId },
+      active: true,
+      status: space.battleActive ? 'in-battle' : 'standby',
+      ...reading,
+      qi: reading.hp > 0 ? this.qi.read(reading.bossActorHash, space.battleActive, now) : null,
+    });
+    const pair = splitReading(space, statNpcNo, hash => this._pickBestLiveActor([hash]));
+    if (pair) {
+      if (!pair.split.real && !pair.split.fake) return inactive('waiting-boss');
+      if (!space.battleActive && !(pair.hp > 0)) return inactive('waiting-boss');
+      return active(pair);
+    }
 
     let selected = null;
     let bossName = null;
@@ -424,26 +453,9 @@ class BossHpFeed {
       }
     }
 
-    if (!selected) return inactive('waiting-boss');
-    const { hp, hpMax, observedAt } = selected.state;
-    if (hp <= 0 && !space.battleActive) {
-      return inactive('waiting-boss');
-    }
-    const clampedHp = Math.min(hpMax, Math.max(0, hp));
-    const percent = Math.min(100, Math.max(0, (clampedHp / hpMax) * 100));
-
-    return {
-      schemaVersion: 1,
-      source: { sessionId: this.sessionId },
-      active: true,
-      status: space.battleActive ? 'in-battle' : 'standby',
-      bossActorHash: selected.actorHash,
-      bossName,
-      hp: clampedHp,
-      hpMax,
-      percent,
-      observedAt: observedAt || null,
-    };
+    const bar = hpReading(selected);
+    if (!bar || (bar.hp <= 0 && !space.battleActive)) return inactive('waiting-boss');
+    return active({ ...bar, bossName });
   }
 }
 

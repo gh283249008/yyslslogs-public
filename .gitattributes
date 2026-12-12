@@ -1257,3 +1257,9 @@ tools/p2_state_reader.py -text
 # Preserve 0.5.4 runtime bytes
 "config/decoder-profiles/6dd09ae9028d6609da4911cf499d710a5d7fc5cf81e114cb843ce0962618dd9a.json" -text
 "config/schema-index-cn-20261212-34ee58-10487.json" -text
+
+# Preserve 0.5.5 runtime bytes
+"app/boss-hp-split.cjs" -text
+"app/boss-qi.cjs" -text
+"app/buff-groups.cjs" -text
+"app/buff-window.cjs" -text

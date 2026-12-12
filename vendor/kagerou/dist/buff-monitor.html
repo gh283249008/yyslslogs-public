@@ -5,95 +5,241 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Buff 提示</title>
 <style>
-:root{color-scheme:dark;font-family:"Microsoft YaHei UI",system-ui,sans-serif}*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:transparent;overflow:hidden}body{padding:7px;color:#fff}.panel{display:flex;gap:8px;min-height:132px;padding:7px;border:1px solid #ffffff38;border-radius:12px;background:rgba(12,14,20,.84);box-shadow:0 6px 22px #0006;-webkit-app-region:drag}.buff{--accent:#e8bd69;width:106px;min-height:116px;display:flex;align-items:center;flex-direction:column;gap:4px;border-radius:8px;border:1px solid #ffffff24;background:linear-gradient(155deg,#3d3324,#191a20);text-align:center}.buff.lin{--accent:#81b9ff;background:linear-gradient(155deg,#273f60,#171e2d)}.buff.bengjie{--accent:#e69b7c;background:linear-gradient(155deg,#4a302a,#21191c)}.buff.xueji{--accent:#f087a1;background:linear-gradient(155deg,#592b3b,#24171f)}.buff.xueji.phase-pending,.buff.xueji.phase-unknown{--accent:#b9aeb4;background:linear-gradient(155deg,#383238,#201d24)}.buff.xueji.phase-active{border-color:#ff8ab0;box-shadow:0 0 12px #ff5a994d}.buff.hidden{display:none}.name{padding-top:4px;font-size:15px;font-weight:800;text-shadow:0 1px 3px #000}.variant{font-size:10px;color:var(--accent);padding-bottom:3px}.dial{position:relative;isolation:isolate;width:68px;height:68px;display:grid;place-items:center;border-radius:50%;border:1px solid #ffffff35;background:#11151e;box-shadow:inset 0 0 10px #0009,0 1px 6px #0007}.dial:before{content:"";position:absolute;inset:3px;border-radius:50%;background:conic-gradient(var(--accent) calc(var(--progress,0)*360deg),#ffffff08 0);opacity:.62;z-index:-1}.dial:after{content:"";position:absolute;inset:1px;border-radius:50%;background:repeating-conic-gradient(#ffffffa0 0deg 1.5deg,transparent 1.5deg 30deg);mask:radial-gradient(transparent 58%,#000 60%);pointer-events:none}.time{font-variant-numeric:tabular-nums;font-size:25px;line-height:1;font-weight:800;text-shadow:0 1px 4px #000,0 0 7px #000}.soon{border-color:#efb656}.urgent{border-color:#f27676;box-shadow:0 0 10px #f0705044}@keyframes pulse{to{box-shadow:0 0 10px #f0705044}}.empty{display:grid;place-items:center;width:336px;color:#c9cdd7;font-size:12px}.drag-note{position:fixed;right:10px;bottom:3px;font-size:9px;color:#9ea7b7;opacity:.55;pointer-events:none}.locked .drag-note{display:none}
-.locked .panel{background:transparent;border-color:transparent;box-shadow:none;-webkit-app-region:no-drag}
+:root{color-scheme:dark;font:13px/1.3 "Microsoft YaHei UI",system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:transparent;color:#f5f6f8}
+button,select{cursor:pointer}
+button,input,select{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid #f4cd89;outline-offset:1px}
+[hidden],.locked .toolbar{display:none!important}
+#panel{
+  display:flex;flex-direction:column;gap:4px;height:100%;padding:4px;
+  border:1px solid #b5c7df45;border-radius:6px;background:rgba(12,18,28,.91);
+  -webkit-app-region:drag;user-select:none
+}
+.locked #panel{background:transparent;border:0 solid transparent;border-radius:0;box-shadow:none;padding:0;-webkit-app-region:no-drag}
+.toolbar{display:flex;align-items:center;gap:7px;flex:0 0 26px;padding-left:5px;color:#c7d3dd}
+.grip{width:8px;height:14px;background:radial-gradient(circle,#97a9bf 1px,transparent 1.3px) 0 0/4px 5px}
+#heading{font-size:12px;font-weight:600;letter-spacing:.5px}
+#prefs-open{
+  -webkit-app-region:no-drag;display:flex;align-items:center;gap:5px;margin-left:auto;
+  background:transparent;color:#c7d3dd;border:1px solid transparent;padding:3px 7px;border-radius:4px;font-size:12px
+}
+#prefs-open:hover{background:#ffffff13;border-color:#ffffff20;color:#fff}
+#rows{
+  flex:1;min-height:0;display:grid;align-content:start;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,316px),1fr));
+  grid-auto-rows:46px;gap:4px;overflow-x:hidden;overflow-y:auto;
+  scrollbar-width:thin;scrollbar-color:#8393a4 transparent
+}
+#panel.has-overflow #rows{-webkit-app-region:no-drag}
+.empty{display:grid;place-items:center;grid-column:1/-1;font-size:12px;text-align:center;color:#becbdb}
 .locked .empty{visibility:hidden}
-
-#panel{height:calc(100vh - 14px);align-content:start;display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));overflow-y:auto}
-.buff{width:100%;min-width:0}.empty{grid-column:1/-1;width:auto;min-height:110px}
-#panel.has-overflow{-webkit-app-region:no-drag}#prefs-open{position:absolute;right:9px;top:4px;cursor:pointer}
-#prefs-open,#prefs{-webkit-app-region:no-drag}.locked #prefs-open,#prefs[hidden]{display:none}
-#prefs-open,#prefs button,#prefs input,#prefs select{font:inherit;background:#252c39;color:#f5f6f8;border:1px solid #657183;border-radius:5px;padding:4px 7px}
-#prefs-open{font-size:11px}
-#prefs{position:absolute;inset:6px;display:flex;flex-direction:column;gap:7px;background:#181c25;border:1px solid #61687b;border-radius:8px;padding:9px;font-size:12px}
-.search,.actions{display:flex;gap:6px;align-items:center}.search input{min-width:0;flex:1}
-#choices{flex:1;min-height:24px;overflow:auto;display:flex;align-content:flex-start;flex-wrap:wrap;gap:4px;list-style:none;margin:0;padding:0}
-#choices li{max-width:100%;display:flex;align-items:center;gap:4px;background:#272e3b;border-radius:5px;padding:3px 5px;overflow-wrap:anywhere}
-#choices button{padding:0 4px;cursor:pointer}#folder{min-width:0;flex:1;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;text-align:left}
-#settings-message:empty{display:none}#settings-message{color:#ffd896}
-</style></head><body>
-<div class="panel" id="panel"><div class="empty" id="empty">等待自身 Buff 状态</div></div>
-<template id="card"><div class="buff"><div class="name"></div><div class="dial"><div class="time"></div></div><div class="variant"></div></div></template>
-<button id="prefs-open" aria-label="监控和记录设置">设置</button>
+.buff{
+  --accent:#70dece;--tint:35,100,100;
+  position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;
+  align-items:center;gap:9px;padding:0 12px 3px 9px;overflow:hidden;
+  background:linear-gradient(105deg,rgba(var(--tint),.45),transparent 56%),rgba(12,19,29,.91);
+  border-radius:3px;box-shadow:inset 0 0 0 1px #dcecff26
+}
+.buff.boss{--accent:#f5cf83;--tint:129,92,34}
+.buff.bengjie{--accent:#ffa27c;--tint:153,63,33}
+.buff.lin{--accent:#88caff;--tint:39,92,158}
+.buff.xueji{--accent:#ff9aba;--tint:150,46,95}
+.buff.phase-pending,.buff.phase-unknown{--accent:#cec2d2;--tint:95,88,110}
+.crest{width:28px;height:30px;color:var(--accent);transform:rotate(180deg)}
+.boss .crest{transform:none}
+.info{min-width:0;display:grid;gap:1px}
+.line{min-width:0;display:flex;align-items:center;gap:8px}
+.name,.detail,.variant,.time{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.name{font-size:16px;line-height:21px;font-weight:700;letter-spacing:.35px;text-shadow:0 1px 2px #000}
+.variant{
+  color:var(--accent);font-weight:600;font-size:12px;line-height:16px;
+  flex:none;max-width:64%;padding:0 5px;border-radius:3px;
+  background:rgba(var(--tint),.28);border:1px solid color-mix(in srgb,var(--accent) 36%,transparent)
+}
+.variant:empty{display:none}
+.detail{color:#c3cbd5;font-size:11px;line-height:14px}
+.estimated .detail{color:var(--accent)}
+.timer{
+  display:flex;align-items:baseline;gap:3px;max-width:94px;
+  font-family:"Segoe UI",sans-serif;font-weight:700;font-variant-numeric:tabular-nums;
+  line-height:1;text-shadow:0 1px 3px #0009
+}
+.time{font-size:25px}
+.long .time{font-size:19px}
+.unit{font-size:14px;color:var(--accent);font-weight:600}
+.soon .timer{color:#ffda87}
+.urgent .timer,.urgent .unit{color:#ff907e}
+.unknown .timer{color:#bcc7d6}
+.unknown .unit,.untimed .track{display:none}
+.track{position:absolute;inset:auto 0 0;height:3px;background:#ffffff25}
+.fill{
+  height:100%;background:linear-gradient(90deg,rgba(var(--tint),.98),var(--accent) 85%);
+  transform-origin:left;transform:scaleX(var(--progress,0))
+}
+.urgent .fill{background:linear-gradient(90deg,#c34640,#ff9274)}
+#prefs{
+  position:absolute;inset:0;display:flex;flex-direction:column;gap:10px;
+  background:#101925;border:1px solid #546374;border-radius:6px;padding:13px;
+  -webkit-app-region:no-drag
+}
+#prefs strong{font-size:15px}
+#prefs small{font-size:12px;color:#a7b6c6}
+#prefs button,#prefs input,#prefs select{
+  background:#1c2836;border:1px solid #415365;border-radius:4px;padding:5px 8px
+}
+#prefs button:hover{border-color:#e0bb7b}
+#prefs button[type=submit]{color:#211d16;background:#ecc682;border-color:#f6d8a7;font-weight:700}
+#subject{max-width:76%}
+.search,.actions{display:flex;align-items:center;gap:6px}
+.search input{min-width:0;flex:1}
+#choices{flex:1;min-height:26px;overflow:auto;list-style:none;padding:0;margin:0;scrollbar-width:thin}
+#choices li{display:flex;align-items:center;gap:7px;padding:4px 0;overflow-wrap:anywhere;border-bottom:1px solid #ffffff15}
+#choices button{padding:2px 6px;flex:none;font-size:12px;color:#85dfce}
+#choices .boss-label{color:#f5cf83}
+#choices button:last-child{margin-left:auto;color:#c3cbd5}
+#folder{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+#settings-message:empty{display:none}
+#settings-message{color:#ffd896;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div id="panel">
+  <div class="toolbar" title="拖动调整位置 · 锁定后鼠标穿透">
+    <span class="grip" aria-hidden="true"></span>
+    <span id="heading">状态监控</span>
+    <button type="button" id="prefs-open" aria-label="监控和记录设置">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+        <path d="M1 5h3m4 0h7M1 11h7m4 0h3"/><circle cx="6" cy="5" r="2"/><circle cx="10" cy="11" r="2"/>
+      </svg>设置
+    </button>
+  </div>
+  <div id="rows"><div class="empty" id="empty">等待所选状态触发</div></div>
+</div>
+<template id="card">
+  <div class="buff">
+    <svg class="crest" viewBox="0 0 28 30" fill="currentColor" aria-hidden="true">
+      <path opacity=".13" d="M14 1 27 14 14 29 1 14Z"/>
+      <path fill="none" stroke="currentColor" stroke-width="1.3" d="M10 5 2 13l12 15 12-15-8-8"/>
+      <path d="m6 10 8 5 8-5-8 11Z M14 2l3.5 5-3.5 5-3.5-5Z"/>
+    </svg>
+    <div class="info">
+      <div class="line"><span class="name"></span><span class="variant"></span></div>
+      <div class="detail"></div>
+    </div>
+    <div class="timer"><span class="time"></span><span class="unit">s</span></div>
+    <div class="track" aria-hidden="true"><div class="fill"></div></div>
+  </div>
+</template>
 <form id="prefs" hidden><strong>自选 Buff / Debuff</strong>
 <label>本人角色 <select id="subject" aria-label="本次监控的本人角色"><option value="">自动识别</option></select></label>
-<small>未自动识别时可选择自己的角色；选择仅对本次采集会话有效。</small>
+<small>角色仅对本次采集有效。同名状态自动合并，自身和 Boss 分开监控。</small>
 <div class="search"><select id="scope" aria-label="状态监控对象"><option value="self">自身 Buff</option><option value="boss">Boss Debuff</option></select><input id="search" aria-label="状态名称或 ID" placeholder="搜索名称或输入状态 ID" list="matches" autocomplete="off"><datalist id="matches"></datalist><button type="button" id="add">添加</button></div>
 <ul id="choices" aria-label="已选监控状态"></ul>
 <output id="settings-message" role="status"></output>
 <div class="actions"><button id="folder" type="button" title="下一次采集会话生效">记录目录</button><button type="submit">保存</button><button id="prefs-close" type="button">取消</button></div></form>
-<div class="drag-note">拖动调整位置 · 锁定后鼠标穿透</div>
 <script>
 'use strict';
 const $=sel=>document.querySelector(sel);
 const prefs=$('#prefs'), panel=$('#panel'),choices=$('#choices'),search=$('#search'),message=$('#settings-message');
+const list=$('#rows'),empty=$('#empty'),heading=$('#heading');
 let state={buffs:[],locked:false},receivedAt=Date.now(),countdown=null;
 const cards=new Map();
+const text=(node,value)=>{const next=String(value??'');if(node.textContent!==next)node.textContent=next;};
+
 let lastLayout='';
+function checkOverflow(){
+  panel.classList.toggle('has-overflow',list.scrollHeight>list.clientHeight+1);
+}
 function layout(){
   const count=cards.size,editing=!prefs.hidden;
-  const key=count+'|'+editing;
+  const key=[count,editing,state.locked].join('|');
   if(key===lastLayout)return;
-  lastLayout=key;window.yysls.monitorLayout(count,editing);
-  requestAnimationFrame(()=>panel.classList.toggle('has-overflow',panel.scrollHeight>panel.clientHeight));
+  lastLayout=key;
+  window.yysls.monitorLayout(count,editing);
+  requestAnimationFrame(checkOverflow);
 }
 function closeEditor(){
   prefs.hidden=true;
   layout();
 }
-const text=(node,value)=>{const next=String(value??'');if(node.textContent!==next)node.textContent=next;};
+function tick(){
+  const elapsed=(Date.now()-receivedAt)/1000;
+  let running=false;
+  for(const {row,node,time} of cards.values()){
+    const remaining=Number.isFinite(row.remainingSeconds)?Math.max(0,row.remainingSeconds-elapsed):null;
+    const timed=remaining!==null && Number.isFinite(row.durationSeconds) && row.durationSeconds>0;
+    node.classList.toggle('unknown',remaining===null);
+    node.classList.toggle('untimed',!timed);
+    node.classList.toggle('long',remaining>=1000);
+    node.classList.toggle('urgent',remaining!==null && remaining<=2);
+    node.classList.toggle('soon',remaining>2 && remaining<=4);
+    const progress=timed?Math.min(1,remaining/row.durationSeconds).toFixed(4):'0';
+    if(node.style.getPropertyValue('--progress')!==progress)node.style.setProperty('--progress',progress);
+    text(time,remaining===null?'--':remaining.toFixed(1));
+    if(remaining>0)running=true;
+  }
+  if(!running){clearInterval(countdown);countdown=null;}
+}
 function render(){
-  document.body.classList.toggle('locked',state.locked);
-  if(state.locked&&!prefs.hidden)closeEditor();
+  document.body.classList.toggle('locked',!!state.locked);
+  if(state.locked)prefs.hidden=true;
   const rows=(state.buffs||[]).filter(Boolean);
   const current=new Set();
   rows.forEach((row,index)=>{
-    const key=row.key||row.id||String(index);
+    // Keep a variant group together. Separate targets even on older ID-only rows.
+    const key=JSON.stringify([row.target||'self',row.key??row.id??index]);
     current.add(key);
-    let node=cards.get(key);
-    if(!node){
-      node=$('#card').content.firstElementChild.cloneNode(true);
-      cards.set(key,node);
+    let card=cards.get(key);
+    if(!card){
+      const node=$('#card').content.firstElementChild.cloneNode(true);
+      card={node,time:node.querySelector('.time')};
+      cards.set(key,card);
     }
-    if(panel.children[index+1]!==node)panel.insertBefore(node,panel.children[index+1]||null);
-    const remaining=typeof row.remainingSeconds==='number'?Math.max(0,row.remainingSeconds-(Date.now()-receivedAt)/1000):NaN;
-    const css=['buff',row.style||'',row.phase?'phase-'+row.phase:'',remaining<=2?'urgent':remaining<=4?'soon':''].filter(Boolean).join(' ');
-    if(node.className!==css)node.className=css;
-    const progress=String(Math.round((Number.isFinite(remaining)&&row.durationSeconds>0?Math.min(1,remaining/row.durationSeconds):0)*100)/100);
-    if(node.style.getPropertyValue('--progress')!==progress)node.style.setProperty('--progress',progress);
-    text(node.querySelector('.name'),row.name);text(node.querySelector('.variant'),[row.target==='boss'?'Boss · '+row.targetName:null,row.variant].filter(Boolean).join(' · '));
-    text(node.querySelector('.time'),Number.isFinite(remaining)?remaining.toFixed(1):'--');
+    card.row=row;
+    const {node}=card,boss=row.target==='boss';
+    if(list.children[index+1]!==node)list.insertBefore(node,list.children[index+1]||null);
+    node.className=['buff',boss?'boss':'self',row.style,row.phase?'phase-'+row.phase:'',row.estimated?'estimated':''].filter(Boolean).join(' ');
+    const target=boss?['Boss',row.targetName].filter(Boolean).join(' · '):'自身';
+    text(node.querySelector('.name'),row.name);
+    text(node.querySelector('.variant'),row.estimated?'':row.variant);
+    text(node.querySelector('.detail'),row.estimated?target+' · '+row.variant:target);
+    node.title=[row.name,row.variant,target,row.id?'ID '+row.id:null].filter(Boolean).join(' · ');
   });
-  for(const [key,node] of cards)if(!current.has(key)){node.remove();cards.delete(key);}
-  const empty=$('#empty'),display=rows.length?'none':'grid';
-  if(!rows.length)text(empty,state.configuredCount===0?'还未选择监控状态，点「设置」添加':({'catching-up':'正在同步当前 Buff 状态','interrupted':'采集已中断，等待状态重新同步','waiting-identity':'等待识别本人，可在设置中选择自己的角色','identity-conflict':'角色身份有冲突，请在设置中确认本人','waiting-boss':'等待识别本场 Boss，不显示其他目标的 Debuff'}[state.status]||'等待所选 Buff / Debuff 触发'));
-  if(empty.style.display!==display)empty.style.display=display;
+  for(const [key,{node}] of cards)if(!current.has(key)){node.remove();cards.delete(key);}
+  text(heading,rows.length&&rows.every(r=>r.target==='boss')?'Boss Debuff':
+    rows.length&&rows.every(r=>r.target!=='boss')?'自身 Buff':'状态监控');
+  if(!rows.length)text(empty,state.configuredCount===0?'还未选择监控状态，点「设置」添加':({
+    'catching-up':'正在同步当前 Buff 状态','interrupted':'采集已中断，等待状态重新同步',
+    'waiting-identity':'等待识别本人，可在设置中选择自己的角色',
+    'identity-conflict':'角色身份有冲突，请在设置中确认本人',
+    'waiting-boss':'等待识别本场 Boss，不显示其他目标的 Debuff'
+  }[state.status]||'等待所选 Buff / Debuff 触发'));
+  empty.style.display=rows.length?'none':'grid';
+  tick();
   layout();
-  if(!rows.some(r=>Number.isFinite(r.remainingSeconds)&&r.remainingSeconds>(Date.now()-receivedAt)/1000)){clearInterval(countdown);countdown=null;}
 }
 function schedule(){
   clearInterval(countdown);countdown=null;
-  if(!document.hidden&&state.buffs?.some(r=>r&&Number.isFinite(r.remainingSeconds)&&r.remainingSeconds>0))countdown=setInterval(render,100);
+  if(!document.hidden&&state.buffs?.some(r=>r&&Number.isFinite(r.remainingSeconds)&&r.remainingSeconds>0))countdown=setInterval(tick,100);
 }
-window.addEventListener('resize',()=>panel.classList.toggle('has-overflow',panel.scrollHeight>panel.clientHeight));
-let names={},groups={},catalog=[],draft=new Set(),revision=0,busy=false,settingsSession=null;
-function label(key){return groups[key]?groups[key]+'（全部变体）':names[key]?names[key]+' · '+key:'ID '+key;}
+window.addEventListener('resize',checkOverflow);
+let catalog=[],draft=new Set(),revision=0,busy=false,settingsSession=null;
+const byKey=new Map(),byName=new Map();
+function label(key){
+  const entry=byKey.get(key);
+  if(!entry)return 'ID '+key;
+  return entry.name+(entry.ids.length>1?'（全部 '+entry.ids.length+' 个 ID）':' · '+entry.ids[0]);
+}
 const scoped=key=>$('#scope').value==='boss'?'boss:'+key:key;
 const encode=item=>typeof item==='string'?item:item.target==='boss'?'boss:'+item.key:item.key;
 const decode=key=>key.startsWith('boss:')?{key:key.slice(5),target:'boss'}:key;
 function addChip(key){
   const li=document.createElement('li'),remove=document.createElement('button'),scope=document.createElement('button');
   const boss=key.startsWith('boss:'),raw=boss?key.slice(5):key;
+  if(boss)scope.className='boss-label';
+  li.title='ID '+(byKey.get(raw)?.ids.join('、')||raw);
   scope.type='button';scope.textContent=boss?'Boss Debuff':'自身 Buff';scope.title='点击切换监控对象';
   scope.onclick=()=>{const next=boss?raw:'boss:'+raw;if(draft.has(next)){message.value='该对象的状态已在列表中';return;}draft=new Set([...draft].map(item=>item===key?next:item));choices.replaceChildren();draft.forEach(addChip);message.value='';};
   li.append(scope,document.createTextNode(label(raw)));remove.type='button';remove.textContent='×';remove.setAttribute('aria-label','移除 '+label(raw));
@@ -103,23 +249,27 @@ function addChip(key){
 function options(){
   const q=search.value.trim(),list=$('#matches');list.replaceChildren();
   if(!q)return;
-  let shown=0;
-  for(const [key,name] of catalog){
-    if(draft.has(scoped(key))||(!key.startsWith(q)&&!name.includes(q)))continue;
-    const item=document.createElement('option');item.value=label(key);list.append(item);
-    if(++shown===30)break;
+  const exact=byName.get(q)||byKey.get(q);
+  const numeric=/^\d+$/.test(q);
+  function suggest(entry){
+    const item=document.createElement('option');
+    item.value=entry.name;
+    item.label=(numeric?q+' · ':'')+label(entry.key);
+    list.append(item);
+  }
+  if(exact&&!draft.has(scoped(exact.key)))suggest(exact);
+  for(const entry of catalog){
+    if(entry===exact||draft.has(scoped(entry.key)))continue;
+    if(!entry.name.includes(q)&&!(numeric&&entry.ids.some(id=>id.startsWith(q))))continue;
+    suggest(entry);
+    if(list.children.length>=30)break;
   }
 }
 function add(){
   const q=search.value.trim();if(!q)return false;
-  let key;
-  if(/^[1-9]\d{0,9}$/.test(q))key=q;
-  else{
-    const found=catalog.filter(([id,name])=>label(id)===q||name===q);
-    if(found.length!==1){message.value=found.length?'有多个同名状态，请选择带 ID 的一项。':'请选择匹配的状态，或输入数字 ID。';return false;}
-    key=found[0][0];
-  }
-  key=scoped(key);
+  const raw=/^[1-9]\d{0,9}$/.test(q)?byKey.get(q)?.key??q:byName.get(q)?.key;
+  if(!raw){message.value='请选择匹配的状态，或输入数字 ID。';return false;}
+  const key=scoped(raw);
   if(draft.has(key)){message.value='该状态已在列表中';search.value='';options();return true;}
   draft.add(key);addChip(key);search.value='';options();message.value='';search.focus();return true;
 }
@@ -130,12 +280,18 @@ $('#prefs-open').onclick=async()=>{
   try{
     const data=await window.yysls.monitorSettings();
     if(request!==revision||state.locked)return;
-    names=data.names;groups=data.groups;catalog=[...Object.entries(names),...Object.entries(groups)];
+    catalog=data.catalog;
+    byKey.clear();byName.clear();
+    for(const entry of catalog){
+      byKey.set(entry.key,entry);byName.set(entry.name,entry);
+      for(const id of entry.ids)byKey.set(id,entry);
+    }
     settingsSession=data.sessionId;
     const subject=$('#subject');subject.replaceChildren(new Option('自动识别',''));
     for(const row of data.subjects||[])subject.append(new Option(row.name+' · '+row.id.slice(-6),row.id));
     subject.value=data.subject||'';
     choices.replaceChildren();draft=new Set(data.selection.map(encode));draft.forEach(addChip);
+    if(draft.size&&[...draft].every(key=>key.startsWith('boss:')))$('#scope').value='boss';
     message.value='';search.value='';options();prefs.hidden=false;layout();search.focus();
     const folder=await window.yysls.captureFolder(false);
     $('#folder').textContent='记录目录：'+folder;
