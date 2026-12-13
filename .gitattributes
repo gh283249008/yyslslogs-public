@@ -1263,3 +1263,6 @@ tools/p2_state_reader.py -text
 "app/boss-qi.cjs" -text
 "app/buff-groups.cjs" -text
 "app/buff-window.cjs" -text
+
+# Preserve 0.5.6 runtime bytes
+"config/decoder-profiles/7f1ebcaa53f54756777c14ac36918d776a9425dc98a470a8bbff85cb24bf59a6.json" -text
