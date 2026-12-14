@@ -1266,3 +1266,6 @@ tools/p2_state_reader.py -text
 
 # Preserve 0.5.6 runtime bytes
 "config/decoder-profiles/7f1ebcaa53f54756777c14ac36918d776a9425dc98a470a8bbff85cb24bf59a6.json" -text
+
+# Preserve 0.5.7 runtime bytes
+"config/decoder-profiles/ad5971ea70b4859387c37eadd0cadc81fcf2dadc75759b925033989d0afb6ca3.json" -text

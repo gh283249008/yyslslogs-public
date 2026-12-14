@@ -478,6 +478,26 @@
         "registeredRva": "0x5bc7654",
         "expected": 21
       }
+    },
+    {
+      "id": "cn-20261213-r67308-win64rh",
+      "build": "2026-12-13/r67308",
+      "imageSha256": "ad5971ea70b4859387c37eadd0cadc81fcf2dadc75759b925033989d0afb6ca3",
+      "stateOffsets": {
+        "luaRootRva": "0x86e9ef8",
+        "wrapperVtableRva": "0x5e67178",
+        "rc4VtableRva": "0x5e632b8"
+      },
+      "rpcHandlerType": {
+        "registeredRva": "0x5bc7654",
+        "expected": 21
+      },
+      "validation": {
+        "status": "preflight-verified-target-transport-unverified",
+        "comparison": "outputs/win64rh-ad5971ea-20261214/native/reviewed-chain-comparison.json",
+        "dictionaryEvidence": "outputs/win64rh-ad5971ea-20261214/schema/verification.json",
+        "pointerEvidence": "outputs/win64rh-ad5971ea-20261214/pointer-result.json"
+      }
     }
   ]
 }
