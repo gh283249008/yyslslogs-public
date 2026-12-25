@@ -399,7 +399,7 @@ class BossHpFeed {
       ...reading,
       qi: reading.hp > 0 ? this.qi.read(reading.bossActorHash, space.battleActive, now) : null,
     });
-    const pair = splitReading(space, statNpcNo, hash => this._pickBestLiveActor([hash]));
+    const pair = splitReading(space, statNpcNo, hash => this._pickBestLiveActor([hash]), gameData);
     if (pair) {
       if (!pair.split.real && !pair.split.fake) return inactive('waiting-boss');
       if (!space.battleActive && !(pair.hp > 0)) return inactive('waiting-boss');

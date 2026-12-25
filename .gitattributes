@@ -1269,3 +1269,32 @@ tools/p2_state_reader.py -text
 
 # Preserve 0.5.7 runtime bytes
 "config/decoder-profiles/ad5971ea70b4859387c37eadd0cadc81fcf2dadc75759b925033989d0afb6ca3.json" -text
+
+# Preserve 0.5.11 runtime bytes
+"config/rdps-20261225/attack-source-weights.json" -text
+"config/rdps-20261225/display.json" -text
+"config/rdps-20261225/game-data-profiles.json" -text
+"config/rdps-20261225/kungfu-attribute-channels.json" -text
+"config/rdps-20261225/personal-buff-baselines.json" -text
+"config/rdps-20261225/rd-damage-composition.json" -text
+"config/rdps-20261225/rdps-simple-v1.json" -text
+"config/rdps-20261225/registry.json" -text
+"config/rdps-20261225/route.json" -text
+"modules/domain/rdps-versions.cjs" -text
+"modules/rdps-20261225/combat-attribution.cjs" -text
+"modules/rdps-20261225/context.cjs" -text
+"modules/rdps-20261225/effects.cjs" -text
+"modules/rdps-20261225/game-data-version.cjs" -text
+"modules/rdps-20261225/gap-reconstruction.cjs" -text
+"modules/rdps-20261225/hit-credit.cjs" -text
+"modules/rdps-20261225/kungfu-channel.cjs" -text
+"modules/rdps-20261225/personal-buff-baselines.cjs" -text
+"modules/rdps-20261225/recorded-damage.cjs" -text
+"modules/rdps-20261225/recorded-prestart-context.cjs" -text
+"modules/rdps-20261225/recorded-residual-context.cjs" -text
+"modules/rdps-20261225/recorded-series-context.cjs" -text
+"modules/rdps-20261225/recorded-whole-source.cjs" -text
+"modules/rdps-20261225/settled-hit-membership.cjs" -text
+"tools/local-adapted-profiles.cjs" -text
+"tools/p2-auto-adapt.py" -text
+"tools/p2_auto_adapt.py" -text

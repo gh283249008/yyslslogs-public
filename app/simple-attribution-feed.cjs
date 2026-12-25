@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('fs'),path=require('path');
-const {POLICY,policySha256}=require('../tools/p1-simple-rdps.cjs');
+const {forGameData,compatible}=require('../tools/p1-simple-rdps.cjs');
 const {battleDifficulty}=require('../modules/domain/encounter-difficulty.cjs');
 const {ACTIVE_PROFILE}=require('../tools/p1-version-baseline.cjs');
 function applySimpleEstimate(view,dir){
@@ -9,7 +9,8 @@ function applySimpleEstimate(view,dir){
  if(!s.attributionEstimate&&fs.statSync(file).size>4*1024*1024)throw Error('estimate_file_too_large');
  const e=s.attributionEstimate||JSON.parse(fs.readFileSync(file,'utf8'));
  if(e.status!=='estimated')return null;
- if(e.model!==POLICY.id||e.policySha256!==policySha256||e.attributionBasis?.profile?.configSha256!==ACTIVE_PROFILE.configSha256)throw Error('estimate_version_mismatch');
+ const {POLICY,policySha256}=forGameData(s.source?.gameData);
+ if(!compatible(s.source?.gameData,e)||e.model!==POLICY.id||e.policySha256!==policySha256||e.attributionBasis?.profile?.configSha256!==ACTIVE_PROFILE.configSha256)throw Error('estimate_version_mismatch');
  if(e.source?.sessionId!==s.source?.sessionId||e.npcNo!==c.npcNo||e.encounterAnchor!==c.encounterClock?.startObservedAt)throw Error('estimate_encounter_mismatch');
  if(e.resource!=='HP'||!Number.isFinite(c.durationSeconds)||c.durationSeconds<=0||e.throughObservedAt!==c.lastObservedAt)throw Error('estimate_snapshot_mismatch');
  const retained=s.source.mode==='live'&&(view.transportStale||s.health?.gap||s.health?.session!=='valid');

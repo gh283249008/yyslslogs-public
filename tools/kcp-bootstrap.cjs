@@ -33,7 +33,8 @@ async function bootstrapKcp({m,recovery,candidate,boot,python,tshark,node,run,pr
   await wait(6000);
   await run(python,['-B','-X','utf8',path.join(__dirname,'p2-read-state.py'),dir],{input:readStateInput});check();
   const state=JSON.parse(fs.readFileSync(path.join(dir,'rpc-state-recovery.json')));
-  if(state.status!=='snapshot-ready'||state.clientBuildSha256!==profile.imageSha256||state.transportProtocol!=='KCP'||JSON.stringify(state.remoteEndpoint)!==JSON.stringify(recovery.remoteEndpoint))throw Error('初始化期间 KCP 连接改变');
+  if(state.status!=='snapshot-ready')throw Object.assign(Error('解码状态尚未准备好：'+(state.reason||'初始化期间 KCP 连接改变')),{code:state.reasonCode});
+   if(state.clientBuildSha256!==profile.imageSha256||state.transportProtocol!=='KCP'||JSON.stringify(state.remoteEndpoint)!==JSON.stringify(recovery.remoteEndpoint))throw Error('初始化期间 KCP 连接改变');
   await wait(6000);
   const groups=new Map();for(const row of buffer){const key=route(row.packet);if(!groups.has(key))groups.set(key,[]);groups.get(key).push(row.packet);}
   const answers=[];let ordinal=0;

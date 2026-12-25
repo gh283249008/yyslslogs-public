@@ -2,14 +2,18 @@
 // The old selection format stores IDs and built-in groups. Only the live
 // monitor folds those keys by display name. Exact-ID replay stays available.
 const raw = require('./buff-selection.cjs');
-const {buffs} = require('../config/overlay-buffs.json');
+const {buffs:original} = require('../config/overlay-buffs.json');
+const {display,isCurrent} = require('../modules/domain/rdps-versions.cjs');
+function createGroups(versioned){
+const buffs=versioned?{...original,...display.monitorExtras}:original;
+const names=versioned?{...raw.names,...display.buffNames}:raw.names;
 
 const byName = new Map(), byKey = new Map();
 for (const [key, name] of Object.entries(raw.groups)) {
   byName.set(name, {key, name, ids:[]});
 }
-for (const id of new Set([...Object.keys(raw.names), ...Object.keys(buffs)])) {
-  const name = buffs[id]?.name || raw.names[id];
+for (const id of new Set([...Object.keys(names), ...Object.keys(buffs)])) {
+  const name = buffs[id]?.name || names[id];
   if (!name) continue;
   if (!byName.has(name)) byName.set(name, {key:id, name, ids:[]});
   const group = byName.get(name);
@@ -46,7 +50,7 @@ function definitions(selection) {
   }
   // Keep each ID's stack limit, condition, style and variant. The feed already
   // picks the longest known active effect per monitorKey and handles removal.
-  const result = raw.definitions(expanded);
+  const result = raw.definitions(expanded,versioned);
   for (const spec of Object.values(result)) {
     for (const row of [spec,...spec.monitors]) Object.assign(row,display.get(row.monitorKey));
   }
@@ -64,5 +68,9 @@ function saveSelection(root, selection) {
   raw.saveSelection(root,compact(selection).flatMap(item => kept.get(encode(item)) ?? [item]));
 }
 
-module.exports = {catalog, compact, definitions, saveSelection,
+return {catalog, compact, definitions, saveSelection,
   readSelection:root=>compact(raw.readSelection(root))};
+
+}
+const legacy=createGroups(false),updated=createGroups(true);
+module.exports={...legacy,updated,forGameData:gameData=>isCurrent(gameData)?updated:legacy};

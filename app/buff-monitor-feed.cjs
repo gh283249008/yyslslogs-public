@@ -10,9 +10,10 @@ const ACTIVE_KINDS=new Set(['apply_candidate','update','snapshot','field_patch']
 const REMOVAL_KINDS=new Set(['remove_candidate']);
 const {resolveEncounterDisplayIdentity}=require('../modules/domain/encounter-display-name.cjs');
 
+const {isCurrent}=require('../modules/domain/rdps-versions.cjs');
 class BuffMonitorFeed {
-  constructor(latestPath,{now=()=>Date.now(),definitions=BUFFS,subject=null}={}){
-    this.cooldownEstimates=new BuffCooldownEstimates(cooldownEstimates);this.definitions=definitions;this.enabled=Object.keys(definitions).length>0;this.now=now;this.setSource(latestPath);this.subject=subject;
+  constructor(latestPath,{now=()=>Date.now(),definitions=BUFFS,currentDefinitions=definitions,subject=null}={}){
+    this.cooldownEstimates=new BuffCooldownEstimates(cooldownEstimates);this.originalDefinitions=definitions;this.currentDefinitions=currentDefinitions;this.versioned=false;this.definitions=definitions;this.enabled=Object.keys(definitions).length>0;this.now=now;this.setSource(latestPath);this.subject=subject;
   }
   setSource(latestPath){
     this.latestPath=path.resolve(latestPath);
@@ -85,7 +86,10 @@ class BuffMonitorFeed {
     let prior=this.states.get(key);
     if(prior&&prior.buffNo!==event.buffNo){this.states.delete(key);prior=null;}
     const observed=Date.parse(event.observedAt)/1000;
-    const refresh=!event.initial&&event.kind!=='snapshot'&&(event.kind==='apply_candidate'||
+    const sameClock=this.versioned&&prior&&Number.isFinite(event.rawStartTimestamp)&&event.rawStartTimestamp===prior.rawStartTimestamp;
+    const durationPatch=sameClock&&['field_patch','update'].includes(event.kind)&&prior.durationSeconds>0&&event.durationSeconds>0;
+    if(durationPatch&&Number.isFinite(prior.localExpirySeconds)&&observed>=prior.localExpirySeconds){this.states.delete(key);return;}
+    const refresh=!durationPatch&&!event.initial&&event.kind!=='snapshot'&&(event.kind==='apply_candidate'||
       event.kind==='update'&&event.changes?.start_ts!=null||
       prior&&event.rawStartTimestamp!=null&&event.rawStartTimestamp!==prior.rawStartTimestamp);
     // A patch cannot create a new lifetime after expiry, removal or loss.
@@ -95,7 +99,8 @@ class BuffMonitorFeed {
     // application/removal lasts 12.002s, while nominalExpiry-localNow gives 15s.
     // Anchor only a received application/explicit refresh, never a field patch
     // or an initial snapshot of a buff that may already have been running.
-    const localExpirySeconds=refresh
+    const localExpirySeconds=durationPatch&&Number.isFinite(prior.localExpirySeconds)
+      ?prior.localExpirySeconds+event.durationSeconds-prior.durationSeconds:refresh
       ?(Number.isFinite(observed)&&Number.isFinite(event.durationSeconds)&&event.durationSeconds>0?observed+event.durationSeconds:null)
       :event.kind==='snapshot'?null:prior?.localExpirySeconds??null;
     this.states.set(key,{...prior,...event,localExpirySeconds,observedAt:event.observedAt||new Date(this.now()).toISOString()});
@@ -114,6 +119,13 @@ class BuffMonitorFeed {
     this.catchingUp=this.offset<stat.size;
   }
   poll(health=null,snapshot=null){
+    if(snapshot?.source&&this.currentDefinitions!==this.originalDefinitions){
+      const useCurrent=isCurrent(snapshot.source.gameData);
+      if(useCurrent!==this.versioned){
+        this.versioned=useCurrent;this.definitions=useCurrent?this.currentDefinitions:this.originalDefinitions;
+        if(this.offset)this.reset();
+      }
+    }
     this.readNew();
     this.setBoss(snapshot);
     const disconnected=health?.session==='invalid'||['invalid','stopped','connection-closed'].includes(health?.status);

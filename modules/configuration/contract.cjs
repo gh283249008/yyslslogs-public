@@ -13,6 +13,15 @@ function validate(file,value){
  const schema=catalog.entries[file];demand(schema,'unregistered '+file);demand(object(value),file+' must be object');
  if(schema.schemaVersion!==null)demand(value.schemaVersion===schema.schemaVersion,file+' unsupported version');
  for(const [key,type] of Object.entries(schema.required))demand(type==='array'?Array.isArray(value[key]):type==='object'?object(value[key]):typeof value[key]===type,file+'.'+key);
+ const hdDirectory='config/rdps-20261225/',versioned=file.startsWith(hdDirectory);
+ if(versioned){
+  file='config/'+file.slice(hdDirectory.length);
+  if(file==='config/rdps-simple-v1.json'){
+   const spec=value.attributionDecisions?.external,m=value.rules[spec?.mijin.id],q=value.rules[spec?.quanwei.id];
+   demand(m?.family==='mijin'&&m.requiresNormalDamage===true&&m.absentRate>0&&m.conditionalRate>0&&value.rules[m.absentTargetBuff]?.pool==='damage','mijin conditions');
+   demand(q?.family==='quanwei'&&q.requiresNormalDamage===true&&q.pool==='typedDamage'&&q.tags.length&&q.tagRate>0&&q.personalRate>0,'quanwei conditions');
+  }
+ }
  if(file==='config/encounter-display-names.json')require('../domain/encounter-display-name.cjs').validateDisplayNames(value);
  if(file==='yanyun-logs/config/activity.json'||file==='config/activity-lead-ins.json'){
   demand(Number.isSafeInteger(value.hitWindowMs)&&value.hitWindowMs>0&&value.hitWindowMs<=1000,'activity hit window');
@@ -117,10 +126,10 @@ function validate(file,value){
   for(const p of Object.values(value.profiles)){demand(Number.isInteger(p.count)&&p.count>0&&/^[a-f0-9]{64}$/.test(p.sha256),'schema dictionary metadata');localPath(root,p.file);}
  }
  if(file==='config/rdps-simple-v1.json'){
-  for(const [id,r]of Object.entries(value.rules||{}))if(r.pool==='separate'||r.attributePenetration!==undefined||r.replacesPersonalBaseline!==undefined||r.requiresNormalDamage!==undefined){
+  for(const [id,r]of Object.entries(value.rules||{}))if(r.pool==='separate'||r.attributePenetration!==undefined||r.replacesPersonalBaseline!==undefined||(r.requiresNormalDamage!==undefined&&!(versioned&&['mijin','quanwei'].includes(r.family)))){
    demand(id==='200200'&&r.holder==='target'&&r.family==='qi-imbalance'&&r.pool==='separate'&&r.rate===.1&&r.requiresWeak===true&&r.requiresNormalDamage===true&&r.replacesPersonalBaseline===true&&JSON.stringify(r.levels)==='[1]','qi imbalance independent attribution');
    demand(object(r.attributePenetration)&&r.attributePenetration.channel==='A'&&r.attributePenetration.points===20&&Object.keys(r.attributePenetration).length===2,'qi imbalance authorized penetration');
-   const personal=JSON.parse(fs.readFileSync(path.join(root,'config/personal-buff-baselines.json'),'utf8')).rules[id];
+   const personal=JSON.parse(fs.readFileSync(path.join(root,versioned?hdDirectory+'personal-buff-baselines.json':'config/personal-buff-baselines.json'),'utf8')).rules[id];
    demand(personal?.holder==='target'&&personal.maxStacks===1&&JSON.stringify(personal.levels)==='[1]'&&personal.components?.length===2,'qi imbalance personal replacement identity');
    demand(personal.components.every(p=>p.scaleByStacks===false&&p.condition?.damageType===1&&p.condition.targetWeak===true&&Object.keys(p.condition).length===2),'qi imbalance shared gates');
    demand(personal.components[0].pool==='separate'&&personal.components[0].rate===r.rate&&personal.components[1].pool==='penetration'&&personal.components[1].channel==='A'&&personal.components[1].rate===20,'qi imbalance personal replacement coefficients');

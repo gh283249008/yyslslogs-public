@@ -111,7 +111,7 @@ class StateReader:
                                  field='G.net._asio_gate_client', actualTag=None if asio is None else asio[1])
         require(asio[1] == 0x4c, 'G.net._asio_gate_client type (tag=' + hex(asio[1]) + ')')
         native_type = 19
-        if 'rpcHandlerType' in self.profile:
+        if self.profile.get('rpcHandlerType'):
             rule = self.profile['rpcHandlerType']
             native_type = rule['expected']
             rva = int(rule['registeredRva'], 16)

@@ -21,7 +21,7 @@ function resolveEncounterDisplayIdentity(context,statisticNpcNo,gameData){
  if(!profile||!context||!profile.schemaProfileIds.some(id=>schemas.profiles[id].count===context.preset)||!Array.isArray(context.npcs))return null;
  const matches=[];
  for(const e of profile.entries){const m=e.match;if(context.dungeonSid!==m.dungeonSid||context.dungeonGameId!==m.dungeonGameId||statisticNpcNo!==m.statisticNpcNo)continue;
-  for(const npc of context.npcs)if(['npcTemplateNo','customValueId','serialId','dungeonSerialId'].every(k=>k==='customValueId'&&m[k]===null?!Object.hasOwn(npc,k):npc[k]===m[k]))matches.push({bossName:difficultyName(e.bossName,e.difficulty),difficulty:e.difficulty||null,dungeonName:null,nameSource:'version-bound-client-billboard-locale',nameSourceLabel:'Boss名称来自对应版本客户端名称表',displayOnly:true,displayActorHash:npc.actorHash});
+  for(const npc of context.npcs)if(['npcTemplateNo','customValueId','serialId','dungeonSerialId'].every(k=>k==='customValueId'&&m[k]===null?!Object.hasOwn(npc,k):npc[k]===m[k]))matches.push({bossName:difficultyName(e.bossName,e.difficulty),difficulty:e.difficulty||null,dungeonName:e.dungeonName||null,nameSource:e.evidence?.table==='fuben_boss_tips'?'version-bound-client-boss-tips':'version-bound-client-billboard-locale',nameSourceLabel:'Boss名称来自对应版本客户端名称表',displayOnly:true,displayActorHash:npc.actorHash});
  }
  return matches.length===1?matches[0]:null;
 }

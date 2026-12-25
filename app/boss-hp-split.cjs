@@ -31,16 +31,30 @@ function hpReading(actor) {
     observedAt: observedAt || null };
 }
 
-function splitReading(space, statNpcNo, pick) {
-  const rule = splitHp.find(r => r.dungeonSid === space.dungeonSid && r.dungeonGameId === space.dungeonGameId &&
+const { resolveEncounterDisplayIdentity } = require('../modules/domain/encounter-display-name.cjs');
+const { normalizeGameData } = require('../modules/domain/game-data-version.cjs');
+const { profiles } = require('../config/encounter-display-names.json');
+function splitReading(space, statNpcNo, pick, gameData) {
+  let rule = splitHp.find(r => r.dungeonSid === space.dungeonSid && r.dungeonGameId === space.dungeonGameId &&
     (statNpcNo === null || statNpcNo === r.statisticNpcNo));
-  if (!rule) return null;
+  let display = null;
+  if (!rule) {
+    const p = profiles[normalizeGameData(gameData)?.manifestSha256];
+    const rows = p?.entries.filter(e => e.splitPeer && e.match.dungeonSid === space.dungeonSid &&
+      e.match.dungeonGameId === space.dungeonGameId && (statNpcNo === null || e.match.statisticNpcNo === statNpcNo));
+    if (rows?.length !== 1) return null;
+    const [e] = rows;
+    if (e.match.npcTemplateNo === e.splitPeer.npcTemplateNo || !npcKeys.every(k => positive(e.splitPeer[k]))) return null;
+    display = resolveEncounterDisplayIdentity(space, e.match.statisticNpcNo, gameData);
+    if (!display?.displayOnly || !display.displayActorHash) return null;
+    rule = { ...e.match, fake: e.splitPeer };
+  }
 
   // Use the same validated preset and unique full match as the ordinary boss.
   // Before the first statistic, require its exact pre-pull dungeon membership.
-  const identity = resolveEncounterIdentity(space, rule.statisticNpcNo);
-  if (!identity?.bossActorHash) return null;
-  const main = identity.bossActorHash;
+  const identity = display || resolveEncounterIdentity(space, rule.statisticNpcNo);
+  const main = display ? display.displayActorHash : identity?.bossActorHash;
+  if (!main) return null;
   const peers = space.npcs.filter(n => n.actorHash && n.actorHash !== main &&
     (!n.entityClass || n.entityClass === 'Npc') && npcKeys.every(k => n[k] === rule.fake[k]));
   const real = hpReading(pick(main));

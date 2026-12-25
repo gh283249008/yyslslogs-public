@@ -8,9 +8,7 @@ const { pipeline } = require('node:stream/promises');
 const formatLimits = require('../../config/upload-format.json');
 const schemas = require('../../config/schema-profiles.json');
 const configuration = require('../configuration/contract.cjs');
-const { SimpleRdpsStream, POLICY: RDPS_POLICY, policySha256 } = require('../../tools/p1-simple-rdps.cjs');
-const { hasPersonalRule } = require('../domain/personal-buff-baselines.cjs');
-const { RecordedDamageTracker } = require('../domain/recorded-damage.cjs');
+const { SimpleRdpsStream, POLICY: RDPS_POLICY, forGameData, compatible, isCurrent } = require('../../tools/p1-simple-rdps.cjs');
 const { assertSameGameData, gameDataKey } = require('../domain/game-data-version.cjs');
 const { battleDifficulty, difficultyName, observedDifficulty } = require('../domain/encounter-difficulty.cjs');
 const {
@@ -166,6 +164,7 @@ function attributionRevision(battle, document, observedFinalStatistics = null) {
     ? selectSettledStatistics(battle, settledCandidate(battle, observedFinalStatistics)).statistics
     : battle.statistics;
   const a = revision.result;
+  if (!compatible(battle.source?.gameData,a)) return null;
   if (a?.status !== 'estimated' || a.source?.sessionId !== battle.source?.sessionId ||
       gameDataKey(a.source?.gameData) !== gameDataKey(battle.source?.gameData) ||
       a.encounterAnchor !== battle.clock?.startObservedAt || a.throughObservedAt !== finalStatistics?.observedAt ||
@@ -204,7 +203,8 @@ async function computeCloudHistoricalAttribution(reader, chosenLoaded) {
     _endMs: Date.parse(x.battle.statistics.observedAt),
   }));
   assertSameGameData(battles.map(b => b.source));
-  const candidates = battles.filter(b => b.attribution?.policySha256 !== policySha256);
+  const { POLICY: RDPS_POLICY, policySha256, personalBuffs: { hasPersonalRule }, RecordedDamageTracker } = forGameData(battles[0]?.source?.gameData);
+  const candidates = battles.filter(b => !compatible(b.source?.gameData,b.attribution) || b.attribution?.policySha256 !== policySha256);
   const unmatched = new Set(candidates);
   let anyObserved = false;
   let mechanicObserved = false;
@@ -283,7 +283,7 @@ async function computeCloudHistoricalAttribution(reader, chosenLoaded) {
         if (!line.trim()) continue;
         const r = JSON.parse(line);
         const n = ordinal(r);
-        if (!Number.isSafeInteger(n) || n < previous || r.source?.sessionId !== sessionId) throw Error('invalid-projection-order');
+        if (!Number.isSafeInteger(n) || n < previous || r.source?.sessionId !== sessionId || (r.source?.gameData!==undefined && isCurrent(r.source.gameData)!==isCurrent(battles[0].source?.gameData))) throw Error('invalid-projection-order');
         previous = n;
         r.transportRecordOrdinal = n;
         if (dedupQi && r.kind === 'target-qi-state' && typeof r.targetActorHash === 'string' && typeof r.weak === 'boolean') {
@@ -533,6 +533,7 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
 
   try {
     onProgress({ done: 3, total: 10, file: `正在解析 ${chosen.length} 场战斗统计曲线…` });
+    const gameData = chosen[0].battle.source?.gameData, currentHD = isCurrent(gameData);
     const fights = [];
     const chosenCompletionEvents = [];
     for (const x of chosen) {
@@ -564,7 +565,7 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
         for (const r of revision.series) pushSpill(fightId, 'attributionSeries', retainStrings({ ...r, t: rel(r.observedAt) }));
       } else if (reader.has(`battles/${x.entry.path}/snapshots.jsonl`)) {
         await reader.eachJsonl(`battles/${x.entry.path}/snapshots.jsonl`, r => {
-          const a = retainStrings(r.attribution);
+          const a = compatible(b.source?.gameData,r.attribution) ? retainStrings(r.attribution) : null;
           if (!a) return;
           pushSpill(fightId, 'attributionSeries', {
             t: rel(r.statistics?.observedAt ?? a.publishedAt),
@@ -604,7 +605,7 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
         players: (finalStatistics?.actors ?? []).map(a => a.idHash),
         finalStatistics: finalStatistics ?? null,
         statisticsRecovery: selected.recovery ?? null,
-        finalAttribution: retainStrings(revision?.result ?? b.attribution ?? null),
+        finalAttribution: retainStrings(revision?.result ?? (compatible(b.source?.gameData,b.attribution) ? b.attribution : null) ?? null),
         settlement: null,
         activityStates: [],
         rdpsBuffIntervals: [],
@@ -669,6 +670,7 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
           d: intern(r.targetActorHash),
           a: Number(r.rawSkillId),
           cp: r.rawCalcpointId != null ? Number(r.rawCalcpointId) : null,
+          ...(currentHD&&Number.isSafeInteger(r.currentKungfu)?{currentKungfu:r.currentKungfu}:{}),
           amt: r.amount,
           hurt: r.hurt,
           ht: hitType(r.damageFlags),
@@ -691,7 +693,8 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
     onProgress({ done: 7, total: 10, file: '正在本地计算增益覆盖与活跃区间…' });
     const sessionId = chosen[0].battle.source?.sessionId ?? null;
     const lastTarget = new Map();
-    const rdpsTimeline = new SimpleRdpsStream({ sessionId });
+    const { POLICY: RDPS_POLICY } = forGameData(gameData);
+    const rdpsTimeline = new SimpleRdpsStream({ sessionId, gameData });
     const activityTracker = createActivityTracker();
     hintIdx = 0;
     if (reader.has('buff-events.jsonl')) {
@@ -711,6 +714,7 @@ async function buildParsedPackageFromReader(reader, destination, { selectedPaths
           dc: intern(r.targetClass),
           n: r.buffNo,
           lv: r.level,
+          ...(currentHD&&Number.isSafeInteger(r.charge_level)&&r.charge_level>0?{stacks:r.charge_level}:{}),
           s: intern(r.sourceActorHash),
           dur: r.durationSeconds,
           st: r.startTimestampSeconds,

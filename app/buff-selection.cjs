@@ -3,7 +3,10 @@ const fs=require('node:fs'),path=require('node:path');
 const {buffs,slots}=require('../config/overlay-buffs.json');
 const names=require('../config/monitor-buff-names.json').names;
 const groups=Object.fromEntries(slots.map(slot=>['group:'+slot,Object.values(buffs).find(spec=>spec.slot===slot).name]));
-function definitions(selection){
+const currentDisplay=require('../config/rdps-20261225/display.json');
+function definitions(selection,current=false){
+  const active=current?{...buffs,...currentDisplay.monitorExtras}:buffs;
+  const labels=current?currentDisplay.buffNames:{};
   if(!Array.isArray(selection))throw Error('监控列表无效');
   const seen=new Set(),result=Object.create(null);
   const entries=selection.map(item=>typeof item==='string'?{key:item,target:'self'}:item);
@@ -19,14 +22,14 @@ function definitions(selection){
     if(seen.has(monitorKey))throw Error('同一对象的状态只能添加一次');
     seen.add(monitorKey);
     if(Object.hasOwn(groups,key)){
-      for(const [id,spec] of Object.entries(buffs)){
+      for(const [id,spec] of Object.entries(active)){
         if('group:'+spec.slot===key)put(id,{...spec,monitorKey,order,target});
       }
     }
   }
   for(const [order,{key,target}] of entries.entries()){
     if(Object.hasOwn(groups,key))continue;
-    const spec=buffs[key]||{slot:'custom',name:names[key]||'ID '+key,variant:''};
+    const spec=active[key]||{slot:'custom',name:labels[key]||names[key]||'ID '+key,variant:''};
     put(key,{...spec,monitorKey:target==='boss'?'boss:'+key:key,order,target});
   }
   return result;

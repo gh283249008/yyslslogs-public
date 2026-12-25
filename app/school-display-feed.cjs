@@ -2,6 +2,7 @@
 const fs=require('fs'),path=require('path');
 const catalog=require('../config/overlay-schools.json');
 // Display inference only. Never supplies currentKungfu to attribution.
+const {displaySchool}=require('../modules/domain/rdps-versions.cjs');
 class SchoolDisplayFeed {
  constructor(latestPath){this.dir=path.dirname(latestPath);this.reset();}
  reset(){this.key=null;this.identity=null;this.offset=0;this.pending=Buffer.alloc(0);this.rows=[];this.totals=new Map();}
@@ -33,7 +34,9 @@ class SchoolDisplayFeed {
    if(r.source?.sessionId===s.source.sessionId&&(t>Date.parse(s.observedAt)||(Number.isFinite(s.transport?.recordOrdinal)&&Number.isFinite(r.transportRecordOrdinal)&&r.transportRecordOrdinal>s.transport.recordOrdinal)))break;
    consumed++;
    if(r.source?.sessionId!==s.source.sessionId||!Number.isFinite(t)||t<startMs||t>endMs||r.sourceActorHash===r.targetActorHash||!Number.isFinite(r.amount)||r.amount<0)continue;
-   let info=null;for(const id of [r.rawSkillId,r.rawCalcpointId!=null?Math.floor(r.rawCalcpointId/100):null]){const k=catalog.skills[id];if(k!=null){info=catalog.schools[k];break;}}
+   const selected=displaySchool(s.source.gameData,r.rawSkillId,r.rawCalcpointId,r.currentKungfu);
+   let info=selected?.name?selected:catalog.schools[selected?.id];
+   if(selected===undefined)for(const id of [r.rawSkillId,r.rawCalcpointId!=null?Math.floor(r.rawCalcpointId/100):null]){const k=catalog.skills[id];if(k!=null){info=catalog.schools[k];break;}}
    if(!info||info.placeholder)continue;
    const m=this.totals.get(r.sourceActorHash)||new Map(),row=m.get(info.id)||{...info,amount:0,hits:0};row.amount+=r.amount;row.hits++;m.set(info.id,row);this.totals.set(r.sourceActorHash,m);
   }

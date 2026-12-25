@@ -38,7 +38,7 @@ if(!arg('--live-file')){fs.mkdirSync(path.dirname(latest),{recursive:true});fs.w
 const monitor=require('./buff-groups.cjs');
 let selectedBuffs=monitor.readSelection(dataRoot);
 let bossHpMarkers=bossHpMarkersStore.readMarkers(dataRoot);
-const newMonitor=(file,subject=null)=>new BuffMonitorFeed(file,{definitions:monitor.definitions(selectedBuffs),subject});
+const newMonitor=(file,subject=null)=>new BuffMonitorFeed(file,{definitions:monitor.definitions(selectedBuffs),currentDefinitions:monitor.updated.definitions(selectedBuffs),subject});
 const labelsFile=arg('--labels-file'),actorLabels=labelsFile?JSON.parse(fs.readFileSync(path.resolve(labelsFile))):{};
 let attributionFeed=new AttributionFeed(latest),service=null,serviceState={message:'等待启动'},lastServiceSource=null;
 const serviceLifecycle=new ServiceLifecycle();
@@ -282,13 +282,13 @@ app.whenReady().then(async()=>{
     if(event.sender!==buffWin.webContents)throw Error('无效窗口');
     buffFeed.poll(monitorHealth(),lastView?.snapshot);
     if(next!==undefined){
-      const selection=monitor.compact(Array.isArray(next)?next:next?.selection);
+      const selection=monitor.forGameData(lastView?.snapshot?.source?.gameData).compact(Array.isArray(next)?next:next?.selection);
       const previousSubject=buffFeed.subject;
       if(!Array.isArray(next))buffFeed.setSubject(next.subject||null,next.sessionId);
-      try{monitor.saveSelection(dataRoot,selection);}catch(error){buffFeed.subject=previousSubject;throw error;}
+      try{monitor.forGameData(lastView?.snapshot?.source?.gameData).saveSelection(dataRoot,selection);}catch(error){buffFeed.subject=previousSubject;throw error;}
       selectedBuffs=selection;buffFeed=newMonitor(latest,buffFeed.subject);send(true);
     }
-    return {selection:selectedBuffs,catalog:next===undefined?monitor.catalog:undefined,subjects:buffFeed.subjectOptions(),subject:buffFeed.selectedActor(),sessionId:buffFeed.sessionId};
+    return {selection:selectedBuffs,catalog:next===undefined?monitor.forGameData(lastView?.snapshot?.source?.gameData).catalog:undefined,subjects:buffFeed.subjectOptions(),subject:buffFeed.selectedActor(),sessionId:buffFeed.sessionId};
   });
   ipcMain.handle('capture-folder',async(event,choose)=>{
     if(event.sender!==buffWin.webContents)throw Error('无效窗口');
