@@ -476,6 +476,17 @@
         "policyId": "string"
       },
       "schemaVersion": 1
+    },
+    "config/schema-index-cn-20261225-fd03a9-11180.json": {
+      "domain": "client",
+      "schemaVersion": 1,
+      "required": {
+        "schemaVersion": "number",
+        "count": "number",
+        "clientBuildSha256": "string",
+        "gameDataSha256": "string",
+        "rows": "array"
+      }
     }
   }
 }

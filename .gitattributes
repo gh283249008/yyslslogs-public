@@ -1298,3 +1298,6 @@ tools/p2_state_reader.py -text
 "tools/local-adapted-profiles.cjs" -text
 "tools/p2-auto-adapt.py" -text
 "tools/p2_auto_adapt.py" -text
+
+# Preserve 0.5.12 runtime bytes
+"config/schema-index-cn-20261225-fd03a9-11180.json" -text
